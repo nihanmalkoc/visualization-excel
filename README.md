@@ -16,7 +16,8 @@ It also has some sane defaults for development environment setups.
 This implementation reads Generic Model elements directly from the triggering Revit model and creates a pie chart grouped by type.
 
 - `chartTitle`: Optional chart title.
-- `topNTypes`: Maximum number of largest generic model types to include in the chart.
+
+All detected generic model types in the model are included automatically in the chart.
 
 The function stores `revit_colors_pie_chart.png` as a file result in the Automation run.
 
@@ -69,7 +70,7 @@ Create a new repo from this template, and use the create new code.
 1. [Create](https://automate.speckle.dev/) a new Speckle Automation.
 1. Select your Speckle Project and Speckle Model.
 1. Select the deployed Speckle Function.
-1. Enter the function inputs: `chartTitle` and `topNTypes`.
+1. Enter the function input: `chartTitle`.
 1. Click `Create Automation`.
 
 ## Getting Started with Creating Your Own Speckle Function

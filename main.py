@@ -23,12 +23,6 @@ class FunctionInputs(AutomateBase):
         title="Chart title",
         description="Title shown at the top of the chart.",
     )
-    top_n_types: int = Field(
-        default=12,
-        title="Top N types",
-        description="Maximum number of largest generic model types to show.",
-        ge=1,
-    )
 
 
 def _to_hex_color(raw_color: int) -> str | None:
@@ -209,11 +203,10 @@ def _extract_generic_model_type_data(version_root_object) -> list[tuple[str, flo
 def _build_pie_chart(
     type_data: list[tuple[str, float, str]],
     chart_title: str,
-    top_n_types: int,
     output_path: Path,
 ) -> None:
     """Create and save a pie chart from generic model type data."""
-    selected = type_data[:top_n_types]
+    selected = type_data
 
     labels = [item[0] for item in selected]
     values = [item[1] for item in selected]
@@ -257,7 +250,6 @@ def automate_function(
         _build_pie_chart(
             type_data=type_data,
             chart_title=function_inputs.chart_title,
-            top_n_types=function_inputs.top_n_types,
             output_path=chart_path,
         )
 

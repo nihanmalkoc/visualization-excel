@@ -1,8 +1,7 @@
 {
   "speckleToken": "YOUR SPEKCLE TOKEN",
   "functionInputs": {
-    "chartTitle": "Generic Model Type Distribution",
-    "topNTypes": 12
+    "chartTitle": "Generic Model Type Distribution"
   },
   "automationRunData": {
     "project_id": "project id",

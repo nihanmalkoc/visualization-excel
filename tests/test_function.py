@@ -24,7 +24,6 @@ def test_function_run(
         automate_function,
         FunctionInputs(
             chart_title="Test Chart",
-            top_n_types=10,
         ),
     )
 
