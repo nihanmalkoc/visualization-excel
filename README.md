@@ -13,10 +13,10 @@ It also has some sane defaults for development environment setups.
 
 ### Function input values for this project
 
-This implementation reads zone data directly from the triggering Revit model and creates a pie chart with zone colors.
+This implementation reads Generic Model elements directly from the triggering Revit model and creates a pie chart grouped by type.
 
 - `chartTitle`: Optional chart title.
-- `topNZones`: Maximum number of largest zones to include in the chart.
+- `topNTypes`: Maximum number of largest generic model types to include in the chart.
 
 The function stores `revit_colors_pie_chart.png` as a file result in the Automation run.
 
@@ -69,7 +69,7 @@ Create a new repo from this template, and use the create new code.
 1. [Create](https://automate.speckle.dev/) a new Speckle Automation.
 1. Select your Speckle Project and Speckle Model.
 1. Select the deployed Speckle Function.
-1. Enter the function inputs: `chartTitle` and `topNZones`.
+1. Enter the function inputs: `chartTitle` and `topNTypes`.
 1. Click `Create Automation`.
 
 ## Getting Started with Creating Your Own Speckle Function

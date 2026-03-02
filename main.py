@@ -1,4 +1,4 @@
-"""Speckle Automate function for generating a zone-area pie chart from a model."""
+"""Speckle Automate function for generic model type pie charts."""
 
 from collections import Counter
 from pathlib import Path
@@ -15,17 +15,17 @@ from flatten import flatten_base
 
 
 class FunctionInputs(AutomateBase):
-    """User-defined inputs for zone pie chart generation."""
+    """User-defined inputs for generic model pie chart generation."""
 
     chart_title: str = Field(
-        default="Zone Area Distribution",
+        default="Generic Model Type Distribution",
         title="Chart title",
         description="Title shown at the top of the chart.",
     )
-    top_n_zones: int = Field(
+    top_n_types: int = Field(
         default=12,
-        title="Top N zones",
-        description="Maximum number of largest zones to show in the chart.",
+        title="Top N types",
+        description="Maximum number of largest generic model types to show.",
         ge=1,
     )
 
@@ -41,21 +41,6 @@ def _to_hex_color(raw_color: int) -> str | None:
         rgb_value = raw_color
 
     return f"#{rgb_value:06x}"
-
-
-def _to_float(value) -> float | None:
-    """Convert area values to float where possible."""
-    if isinstance(value, (int, float)):
-        return float(value)
-
-    if isinstance(value, str):
-        sanitized = value.replace(",", ".").strip()
-        try:
-            return float(sanitized)
-        except ValueError:
-            return None
-
-    return None
 
 
 def _get_nested_attr(obj, path: str):
@@ -77,32 +62,34 @@ def _get_first_value(obj, candidate_paths: list[str]):
     return None
 
 
-def _is_zone_like(base) -> bool:
-    """Identify zone-like objects from common Speckle/Revit metadata."""
+def _is_generic_model(base) -> bool:
+    """Identify generic model objects from common Speckle/Revit metadata."""
     checks = [
         str(getattr(base, "speckle_type", "")).lower(),
         str(getattr(base, "category", "")).lower(),
+        str(_get_first_value(base, ["parameters.Category.value", "parameters.category.value"]) or "").lower(),
         str(getattr(base, "family", "")).lower(),
         str(getattr(base, "name", "")).lower(),
     ]
-    return any("zone" in text or "room" in text for text in checks)
+    return any("generic" in text and "model" in text for text in checks)
 
 
-def _extract_zone_data(version_root_object) -> list[tuple[str, float, str]]:
-    """Extract zone names, areas and colors from model data."""
-    area_paths = [
-        "area",
-        "Area",
-        "parameters.Area.value",
-        "parameters.area.value",
-        "builtInParameters.ROOM_AREA.value",
-        "builtInParameters.HOST_AREA_COMPUTED.value",
-    ]
-    name_paths = [
+def _extract_generic_model_type_data(version_root_object) -> list[tuple[str, float, str]]:
+    """Extract generic model type counts and representative colors from model data."""
+    type_paths = [
+        "type",
+        "typeName",
+        "parameters.Type Name.value",
+        "parameters.Type.value",
+        "parameters.name.value",
         "name",
         "Name",
-        "parameters.Name.value",
-        "parameters.name.value",
+    ]
+    family_paths = [
+        "family",
+        "familyName",
+        "parameters.Family.value",
+        "parameters.family.value",
     ]
     color_paths = [
         "renderMaterial.diffuse",
@@ -113,48 +100,46 @@ def _extract_zone_data(version_root_object) -> list[tuple[str, float, str]]:
         "color",
     ]
 
-    zone_areas: dict[str, float] = {}
-    zone_colors: dict[str, Counter[str]] = {}
+    type_counts: dict[str, float] = {}
+    type_colors: dict[str, Counter[str]] = {}
 
     for base in flatten_base(version_root_object):
-        raw_area = _get_first_value(base, area_paths)
-        area_value = _to_float(raw_area)
-        if area_value is None or area_value <= 0:
+        if not _is_generic_model(base):
             continue
 
-        raw_name = _get_first_value(base, name_paths)
-        zone_name = str(raw_name).strip() if raw_name else "Unnamed Zone"
-
-        if not _is_zone_like(base):
-            continue
+        raw_type = _get_first_value(base, type_paths)
+        raw_family = _get_first_value(base, family_paths)
+        type_name = str(raw_type).strip() if raw_type else "Unnamed Type"
+        family_name = str(raw_family).strip() if raw_family else "Generic Model"
+        label = f"{family_name} | {type_name}"
 
         raw_color = _get_first_value(base, color_paths)
-        zone_color = _to_hex_color(raw_color) if isinstance(raw_color, int) else None
-        zone_color = zone_color or "#808080"
+        type_color = _to_hex_color(raw_color) if isinstance(raw_color, int) else None
+        type_color = type_color or "#808080"
 
-        zone_areas[zone_name] = zone_areas.get(zone_name, 0.0) + area_value
-        zone_colors.setdefault(zone_name, Counter())
-        zone_colors[zone_name][zone_color] += 1
+        type_counts[label] = type_counts.get(label, 0.0) + 1.0
+        type_colors.setdefault(label, Counter())
+        type_colors[label][type_color] += 1
 
-    if not zone_areas:
-        raise ValueError("No zone objects with positive area were found in model data.")
+    if not type_counts:
+        raise ValueError("No generic model objects were found in model data.")
 
-    ranked = sorted(zone_areas.items(), key=lambda item: item[1], reverse=True)
+    ranked = sorted(type_counts.items(), key=lambda item: item[1], reverse=True)
     result: list[tuple[str, float, str]] = []
-    for name, area in ranked:
-        color = zone_colors.get(name, Counter({"#808080": 1})).most_common(1)[0][0]
-        result.append((name, area, color))
+    for name, count in ranked:
+        color = type_colors.get(name, Counter({"#808080": 1})).most_common(1)[0][0]
+        result.append((name, count, color))
     return result
 
 
 def _build_pie_chart(
-    zone_data: list[tuple[str, float, str]],
+    type_data: list[tuple[str, float, str]],
     chart_title: str,
-    top_n_zones: int,
+    top_n_types: int,
     output_path: Path,
 ) -> None:
-    """Create and save a pie chart from zone area data."""
-    selected = zone_data[:top_n_zones]
+    """Create and save a pie chart from generic model type data."""
+    selected = type_data[:top_n_types]
 
     labels = [item[0] for item in selected]
     values = [item[1] for item in selected]
@@ -164,7 +149,7 @@ def _build_pie_chart(
     ax.pie(
         values,
         labels=labels,
-        colors=color_cycle,
+        colors=colors,
         autopct="%1.1f%%",
         startangle=90,
     )
@@ -179,22 +164,22 @@ def automate_function(
     automate_context: AutomationContext,
     function_inputs: FunctionInputs,
 ) -> None:
-    """Generate a zone-area pie chart from model data and zone colors."""
+    """Generate a generic-model-type pie chart from model data and type colors."""
     try:
         version_root_object = automate_context.receive_version()
-        zone_data = _extract_zone_data(version_root_object)
+        type_data = _extract_generic_model_type_data(version_root_object)
 
         chart_path = Path("./revit_colors_pie_chart.png")
         _build_pie_chart(
-            zone_data=zone_data,
+            type_data=type_data,
             chart_title=function_inputs.chart_title,
-            top_n_zones=function_inputs.top_n_zones,
+            top_n_types=function_inputs.top_n_types,
             output_path=chart_path,
         )
 
         automate_context.store_file_result(str(chart_path))
         automate_context.mark_run_success(
-            f"Zone pie chart created successfully with {len(zone_data)} zone entries."
+            f"Type pie chart created successfully with {len(type_data)} generic model entries."
         )
     except Exception as error:  # noqa: BLE001
         automate_context.mark_run_failed(f"Pie chart generation failed: {error}")
