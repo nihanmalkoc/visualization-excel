@@ -1,10 +1,9 @@
-"""Speckle Automate function for generating a pie chart from Excel data."""
+"""Speckle Automate function for generating a zone-area pie chart from a model."""
 
 from collections import Counter
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-import pandas as pd
 from pydantic import Field
 from speckle_automate import (
     AutomateBase,
@@ -16,29 +15,18 @@ from flatten import flatten_base
 
 
 class FunctionInputs(AutomateBase):
-    """User-defined inputs for the pie chart generation workflow."""
+    """User-defined inputs for zone pie chart generation."""
 
-    excel_path_or_url: str = Field(
-        title="Excel path or URL",
-        description="Public URL or file path for the source Excel file.",
-    )
-    sheet_name: str | int = Field(
-        default=0,
-        title="Sheet name",
-        description="Excel sheet name or index.",
-    )
-    label_column: str = Field(
-        title="Label column",
-        description="Column name used as pie chart labels.",
-    )
-    value_column: str = Field(
-        title="Value column",
-        description="Numeric column name used as pie chart values.",
-    )
     chart_title: str = Field(
-        default="Revit Colors Pie Chart",
+        default="Zone Area Distribution",
         title="Chart title",
         description="Title shown at the top of the chart.",
+    )
+    top_n_zones: int = Field(
+        default=12,
+        title="Top N zones",
+        description="Maximum number of largest zones to show in the chart.",
+        ge=1,
     )
 
 
@@ -55,6 +43,21 @@ def _to_hex_color(raw_color: int) -> str | None:
     return f"#{rgb_value:06x}"
 
 
+def _to_float(value) -> float | None:
+    """Convert area values to float where possible."""
+    if isinstance(value, (int, float)):
+        return float(value)
+
+    if isinstance(value, str):
+        sanitized = value.replace(",", ".").strip()
+        try:
+            return float(sanitized)
+        except ValueError:
+            return None
+
+    return None
+
+
 def _get_nested_attr(obj, path: str):
     """Read nested attributes safely from Speckle objects."""
     current = obj
@@ -65,53 +68,97 @@ def _get_nested_attr(obj, path: str):
     return current
 
 
-def _extract_model_colors(version_root_object) -> list[str]:
-    """Extract color values from model objects and return as ordered palette."""
-    candidate_paths = [
-        "displayStyle.color",
-        "displayStyle.diffuse",
+def _get_first_value(obj, candidate_paths: list[str]):
+    """Get the first non-null value from candidate nested paths."""
+    for path in candidate_paths:
+        value = _get_nested_attr(obj, path)
+        if value is not None:
+            return value
+    return None
+
+
+def _is_zone_like(base) -> bool:
+    """Identify zone-like objects from common Speckle/Revit metadata."""
+    checks = [
+        str(getattr(base, "speckle_type", "")).lower(),
+        str(getattr(base, "category", "")).lower(),
+        str(getattr(base, "family", "")).lower(),
+        str(getattr(base, "name", "")).lower(),
+    ]
+    return any("zone" in text or "room" in text for text in checks)
+
+
+def _extract_zone_data(version_root_object) -> list[tuple[str, float, str]]:
+    """Extract zone names, areas and colors from model data."""
+    area_paths = [
+        "area",
+        "Area",
+        "parameters.Area.value",
+        "parameters.area.value",
+        "builtInParameters.ROOM_AREA.value",
+        "builtInParameters.HOST_AREA_COMPUTED.value",
+    ]
+    name_paths = [
+        "name",
+        "Name",
+        "parameters.Name.value",
+        "parameters.name.value",
+    ]
+    color_paths = [
         "renderMaterial.diffuse",
+        "displayStyle.diffuse",
+        "displayStyle.color",
+        "material.diffuse",
         "style.color",
         "color",
     ]
 
-    color_counter: Counter[str] = Counter()
+    zone_areas: dict[str, float] = {}
+    zone_colors: dict[str, Counter[str]] = {}
 
     for base in flatten_base(version_root_object):
-        for path in candidate_paths:
-            raw_value = _get_nested_attr(base, path)
-            if isinstance(raw_value, int):
-                color_hex = _to_hex_color(raw_value)
-                if color_hex:
-                    color_counter[color_hex] += 1
+        raw_area = _get_first_value(base, area_paths)
+        area_value = _to_float(raw_area)
+        if area_value is None or area_value <= 0:
+            continue
 
-    return [color for color, _count in color_counter.most_common()]
+        raw_name = _get_first_value(base, name_paths)
+        zone_name = str(raw_name).strip() if raw_name else "Unnamed Zone"
+
+        if not _is_zone_like(base):
+            continue
+
+        raw_color = _get_first_value(base, color_paths)
+        zone_color = _to_hex_color(raw_color) if isinstance(raw_color, int) else None
+        zone_color = zone_color or "#808080"
+
+        zone_areas[zone_name] = zone_areas.get(zone_name, 0.0) + area_value
+        zone_colors.setdefault(zone_name, Counter())
+        zone_colors[zone_name][zone_color] += 1
+
+    if not zone_areas:
+        raise ValueError("No zone objects with positive area were found in model data.")
+
+    ranked = sorted(zone_areas.items(), key=lambda item: item[1], reverse=True)
+    result: list[tuple[str, float, str]] = []
+    for name, area in ranked:
+        color = zone_colors.get(name, Counter({"#808080": 1})).most_common(1)[0][0]
+        result.append((name, area, color))
+    return result
 
 
 def _build_pie_chart(
-    dataframe: pd.DataFrame,
-    labels_column: str,
-    values_column: str,
+    zone_data: list[tuple[str, float, str]],
     chart_title: str,
-    colors: list[str],
+    top_n_zones: int,
     output_path: Path,
 ) -> None:
-    """Create and save a pie chart from a dataframe."""
-    if labels_column not in dataframe.columns:
-        raise ValueError(f"Label column not found: {labels_column}")
-    if values_column not in dataframe.columns:
-        raise ValueError(f"Value column not found: {values_column}")
+    """Create and save a pie chart from zone area data."""
+    selected = zone_data[:top_n_zones]
 
-    labels = dataframe[labels_column].astype(str).tolist()
-    values = pd.to_numeric(dataframe[values_column], errors="coerce").fillna(0).tolist()
-
-    if not any(v > 0 for v in values):
-        raise ValueError("Value column does not contain positive numeric values.")
-
-    if not colors:
-        colors = [f"C{i % 10}" for i in range(len(values))]
-
-    color_cycle = [colors[i % len(colors)] for i in range(len(values))]
+    labels = [item[0] for item in selected]
+    values = [item[1] for item in selected]
+    colors = [item[2] for item in selected]
 
     fig, ax = plt.subplots(figsize=(10, 8))
     ax.pie(
@@ -132,29 +179,22 @@ def automate_function(
     automate_context: AutomationContext,
     function_inputs: FunctionInputs,
 ) -> None:
-    """Generate a pie chart from Excel data using model colors as palette."""
+    """Generate a zone-area pie chart from model data and zone colors."""
     try:
         version_root_object = automate_context.receive_version()
-        model_colors = _extract_model_colors(version_root_object)
-
-        data_frame = pd.read_excel(
-            function_inputs.excel_path_or_url,
-            sheet_name=function_inputs.sheet_name,
-        )
+        zone_data = _extract_zone_data(version_root_object)
 
         chart_path = Path("./revit_colors_pie_chart.png")
         _build_pie_chart(
-            dataframe=data_frame,
-            labels_column=function_inputs.label_column,
-            values_column=function_inputs.value_column,
+            zone_data=zone_data,
             chart_title=function_inputs.chart_title,
-            colors=model_colors,
+            top_n_zones=function_inputs.top_n_zones,
             output_path=chart_path,
         )
 
         automate_context.store_file_result(str(chart_path))
         automate_context.mark_run_success(
-            f"Pie chart created successfully with {len(model_colors)} model colors."
+            f"Zone pie chart created successfully with {len(zone_data)} zone entries."
         )
     except Exception as error:  # noqa: BLE001
         automate_context.mark_run_failed(f"Pie chart generation failed: {error}")

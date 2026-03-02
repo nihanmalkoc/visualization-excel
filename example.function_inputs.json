@@ -1,11 +1,8 @@
 {
   "speckleToken": "YOUR SPEKCLE TOKEN",
   "functionInputs": {
-    "excelPathOrUrl": "https://your-public-url/data.xlsx",
-    "sheetName": 0,
-    "labelColumn": "Category",
-    "valueColumn": "Area",
-    "chartTitle": "Revit Renklerine Göre Dağılım"
+    "chartTitle": "Revit Zone Area Distribution",
+    "topNZones": 12
   },
   "automationRunData": {
     "project_id": "project id",
