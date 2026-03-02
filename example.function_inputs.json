@@ -1,8 +1,11 @@
 {
   "speckleToken": "YOUR SPEKCLE TOKEN",
   "functionInputs": {
-    "whisperMessage": "you are doing something weird",
-    "forbiddenSpeckleType": "wall"
+    "excelPathOrUrl": "https://your-public-url/data.xlsx",
+    "sheetName": 0,
+    "labelColumn": "Category",
+    "valueColumn": "Area",
+    "chartTitle": "Revit Renklerine Göre Dağılım"
   },
   "automationRunData": {
     "project_id": "project id",

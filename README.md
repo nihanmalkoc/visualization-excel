@@ -11,6 +11,18 @@ It also has some sane defaults for development environment setups.
 1. Use this template repository to create a new repository in your own / organization's profile.
 1. Register the function
 
+### Function input values for this project
+
+This implementation creates a pie chart from an Excel file and uses colors detected in the triggering Revit model.
+
+- `excelPathOrUrl`: Public URL or file path to the `.xlsx` file.
+- `sheetName`: Sheet name or index (example: `0`).
+- `labelColumn`: Column used for pie labels (example: `Category`).
+- `valueColumn`: Numeric column used for pie values (example: `Area`).
+- `chartTitle`: Optional chart title.
+
+The function stores `revit_colors_pie_chart.png` as a file result in the Automation run.
+
 ### Add new dependencies
 
 To add new Python package dependencies to the project, edit the `pyproject.toml` file:
@@ -60,7 +72,7 @@ Create a new repo from this template, and use the create new code.
 1. [Create](https://automate.speckle.dev/) a new Speckle Automation.
 1. Select your Speckle Project and Speckle Model.
 1. Select the deployed Speckle Function.
-1. Enter a phrase to use in the comment.
+1. Enter the function inputs: `excelPathOrUrl`, `sheetName`, `labelColumn`, `valueColumn`, `chartTitle`.
 1. Click `Create Automation`.
 
 ## Getting Started with Creating Your Own Speckle Function

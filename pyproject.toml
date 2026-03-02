@@ -1,6 +1,6 @@
 [project]
 name = "speckle-automate-function"
-version = "0.1.0"
+version = "0.1.1"
 requires-python = ">=3.13"
 authors = [{ name = "Speckle Systems", email = "hello@speckle.systems" }]
 maintainers = [{ name = "Speckle Systems", email = "hello@speckle.systems" }]
@@ -9,7 +9,12 @@ readme = "README.md"
 license = "Apache-2.0"
 keywords = ["speckle", "automate", "bim", "aec"]
 
-dependencies = ["specklepy==3.1.0"]
+dependencies = [
+    "specklepy==3.1.0",
+    "pandas>=2.2.3",
+    "openpyxl>=3.1.5",
+    "matplotlib>=3.10.1",
+]
 
 [project.optional-dependencies]
 dev = [
