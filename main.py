@@ -106,6 +106,19 @@ def _clean_type_label(raw_label: str) -> str:
     return label or "Unnamed Type"
 
 
+def _is_all_caps_type_label(label: str) -> bool:
+    """Return True when label is all-uppercase (ignoring digits/symbols)."""
+    stripped = label.strip()
+    if not stripped:
+        return False
+
+    letters = [char for char in stripped if char.isalpha()]
+    if not letters:
+        return False
+
+    return stripped == stripped.upper()
+
+
 def _get_nested_attr(obj, path: str):
     """Read nested attributes safely from Speckle objects."""
     current = obj
@@ -180,6 +193,9 @@ def _extract_generic_model_type_data(version_root_object) -> list[tuple[str, flo
         if type_name == "Unnamed Type":
             raw_family = _get_first_value(base, family_paths)
             type_name = _clean_type_label(str(raw_family).strip() if raw_family else "Generic Model")
+
+        if not _is_all_caps_type_label(type_name):
+            continue
 
         raw_color = _get_first_value(base, color_paths)
         type_color = _extract_color(raw_color)
