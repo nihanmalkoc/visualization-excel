@@ -2,6 +2,7 @@
 
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 import matplotlib.pyplot as plt
 from pydantic import Field
@@ -43,11 +44,82 @@ def _to_hex_color(raw_color: int) -> str | None:
     return f"#{rgb_value:06x}"
 
 
+def _normalize_rgb_components(red: Any, green: Any, blue: Any) -> str | None:
+    """Normalize RGB values (0-1 or 0-255) and return hex color."""
+    try:
+        red_value = float(red)
+        green_value = float(green)
+        blue_value = float(blue)
+    except (TypeError, ValueError):
+        return None
+
+    if max(red_value, green_value, blue_value) <= 1.0:
+        red_value *= 255
+        green_value *= 255
+        blue_value *= 255
+
+    red_channel = max(0, min(255, int(round(red_value))))
+    green_channel = max(0, min(255, int(round(green_value))))
+    blue_channel = max(0, min(255, int(round(blue_value))))
+    return f"#{red_channel:02x}{green_channel:02x}{blue_channel:02x}"
+
+
+def _extract_color(raw_color: Any) -> str | None:
+    """Extract hex color from int, string, tuple, dict, or object RGB formats."""
+    if raw_color is None:
+        return None
+
+    if isinstance(raw_color, int):
+        return _to_hex_color(raw_color)
+
+    if isinstance(raw_color, str):
+        color_text = raw_color.strip()
+        if color_text.startswith("#") and len(color_text) in (7, 9):
+            return color_text[:7].lower()
+
+    if isinstance(raw_color, (tuple, list)) and len(raw_color) >= 3:
+        return _normalize_rgb_components(raw_color[0], raw_color[1], raw_color[2])
+
+    if isinstance(raw_color, dict):
+        red = raw_color.get("r", raw_color.get("R", raw_color.get("red", raw_color.get("Red"))))
+        green = raw_color.get("g", raw_color.get("G", raw_color.get("green", raw_color.get("Green"))))
+        blue = raw_color.get("b", raw_color.get("B", raw_color.get("blue", raw_color.get("Blue"))))
+        if red is not None and green is not None and blue is not None:
+            return _normalize_rgb_components(red, green, blue)
+
+    red_attr = getattr(raw_color, "r", getattr(raw_color, "R", getattr(raw_color, "red", None)))
+    green_attr = getattr(raw_color, "g", getattr(raw_color, "G", getattr(raw_color, "green", None)))
+    blue_attr = getattr(raw_color, "b", getattr(raw_color, "B", getattr(raw_color, "blue", None)))
+    if red_attr is not None and green_attr is not None and blue_attr is not None:
+        return _normalize_rgb_components(red_attr, green_attr, blue_attr)
+
+    return None
+
+
+def _clean_type_label(raw_label: str) -> str:
+    """Clean type labels for chart and legend display."""
+    if not raw_label:
+        return "Unnamed Type"
+
+    label = raw_label.strip()
+    if "|" in label:
+        label = label.split("|")[-1].strip()
+
+    lower_label = label.lower()
+    if lower_label.startswith("blocks"):
+        label = label[6:].strip(" -_|:")
+
+    return label or "Unnamed Type"
+
+
 def _get_nested_attr(obj, path: str):
     """Read nested attributes safely from Speckle objects."""
     current = obj
     for key in path.split("."):
-        current = getattr(current, key, None)
+        if isinstance(current, dict):
+            current = current.get(key)
+        else:
+            current = getattr(current, key, None)
         if current is None:
             return None
     return current
@@ -93,9 +165,11 @@ def _extract_generic_model_type_data(version_root_object) -> list[tuple[str, flo
     ]
     color_paths = [
         "renderMaterial.diffuse",
+        "renderMaterial.color",
         "displayStyle.diffuse",
         "displayStyle.color",
         "material.diffuse",
+        "material.color",
         "style.color",
         "color",
     ]
@@ -108,18 +182,18 @@ def _extract_generic_model_type_data(version_root_object) -> list[tuple[str, flo
             continue
 
         raw_type = _get_first_value(base, type_paths)
-        raw_family = _get_first_value(base, family_paths)
-        type_name = str(raw_type).strip() if raw_type else "Unnamed Type"
-        family_name = str(raw_family).strip() if raw_family else "Generic Model"
-        label = f"{family_name} | {type_name}"
+        type_name = _clean_type_label(str(raw_type).strip() if raw_type else "Unnamed Type")
+        if type_name == "Unnamed Type":
+            raw_family = _get_first_value(base, family_paths)
+            type_name = _clean_type_label(str(raw_family).strip() if raw_family else "Generic Model")
 
         raw_color = _get_first_value(base, color_paths)
-        type_color = _to_hex_color(raw_color) if isinstance(raw_color, int) else None
+        type_color = _extract_color(raw_color)
         type_color = type_color or "#808080"
 
-        type_counts[label] = type_counts.get(label, 0.0) + 1.0
-        type_colors.setdefault(label, Counter())
-        type_colors[label][type_color] += 1
+        type_counts[type_name] = type_counts.get(type_name, 0.0) + 1.0
+        type_colors.setdefault(type_name, Counter())
+        type_colors[type_name][type_color] += 1
 
     if not type_counts:
         raise ValueError("No generic model objects were found in model data.")
@@ -145,17 +219,27 @@ def _build_pie_chart(
     values = [item[1] for item in selected]
     colors = [item[2] for item in selected]
 
-    fig, ax = plt.subplots(figsize=(10, 8))
-    ax.pie(
+    fig, ax = plt.subplots(figsize=(12, 8))
+    wedges, _, _ = ax.pie(
         values,
-        labels=labels,
+        labels=None,
         colors=colors,
         autopct="%1.1f%%",
         startangle=90,
+        pctdistance=0.72,
+        wedgeprops={"linewidth": 0.8, "edgecolor": "white"},
     )
     ax.axis("equal")
     ax.set_title(chart_title)
-    fig.tight_layout()
+    ax.legend(
+        wedges,
+        labels,
+        title="Type",
+        loc="center left",
+        bbox_to_anchor=(1.0, 0.5),
+        frameon=False,
+    )
+    fig.subplots_adjust(right=0.75)
     fig.savefig(output_path, dpi=150)
     plt.close(fig)
 
