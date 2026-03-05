@@ -207,7 +207,10 @@ def _is_generic_model(base) -> bool:
 
 
 def _get_ral_code(base) -> str | None:
-    """Extract RAL code from Revit object parameters."""
+    """Extract RAL code from Revit object parameters or material name."""
+    import re
+    
+    # First try direct parameter paths
     ral_paths = [
         "parameters.RAL.value",
         "parameters.RAL Code.value",
@@ -217,6 +220,7 @@ def _get_ral_code(base) -> str | None:
         "parameters.Material RAL.value",
         "parameters.RAL Color.value",
         "parameters.Color Code.value",
+        "parameters.Material.value",
         "renderMaterial.parameters.RAL.value",
         "material.parameters.RAL.value",
     ]
@@ -226,11 +230,38 @@ def _get_ral_code(base) -> str | None:
         ral_str = str(ral_value).upper().strip()
         # Remove "RAL" prefix if present
         ral_str = ral_str.replace("RAL", "").replace(" ", "").replace("-", "")
-        # Extract 4-digit code
-        import re
         match = re.search(r'\d{4}', ral_str)
         if match:
             return match.group(0)
+    
+    # Try to extract RAL code from material name
+    material_name = getattr(base, "material", None) or _get_first_value(base, [
+        "parameters.Material.value",
+        "renderMaterial.name",
+        "material.name",
+    ])
+    
+    if material_name:
+        material_str = str(material_name).upper()
+        # Look for RAL pattern in material name (e.g., "White RAL 9010" or "RAL9010")
+        match = re.search(r'RAL\s*(\d{4})', material_str)
+        if match:
+            return match.group(1)
+    
+    # Try parameters that might contain material name
+    param_names = [
+        "parameters.Material Name.value",
+        "parameters.MaterialName.value",
+        "parameters.Material_Name.value",
+        "parameters.Name.value",
+    ]
+    param_name = _get_first_value(base, param_names)
+    if param_name:
+        param_str = str(param_name).upper()
+        match = re.search(r'RAL\s*(\d{4})', param_str)
+        if match:
+            return match.group(1)
+    
     return None
 
 
@@ -242,83 +273,6 @@ def _get_ral_color(ral_code: str | None) -> str | None:
 
 
 def _extract_generic_model_type_data(version_root_object) -> list[tuple[str, float, str, str | None]]:
-    """Extract generic model type counts, colors, and RAL codes from model data."""
-    type_paths = [
-        "type",
-        "typeName",
-        "parameters.Type Name.value",
-        "parameters.Type.value",
-        "parameters.name.value",
-        "name",
-        "Name",
-    ]
-    family_paths = [
-        "family",
-        "familyName",
-        "parameters.Family.value",
-        "parameters.family.value",
-    ]
-    color_paths = [
-        "renderMaterial.diffuse",
-        "renderMaterial.color",
-        "displayStyle.diffuse",
-        "displayStyle.color",
-        "material.diffuse",
-        "material.color",
-        "style.color",
-        "color",
-    ]
-
-    type_counts: dict[str, float] = {}
-    type_colors: dict[str, Counter[str]] = {}
-    type_ral_codes: dict[str, Counter[str]] = {}
-
-    for base in flatten_base(version_root_object):
-        if not _is_generic_model(base):
-            continue
-
-        raw_type = _get_first_value(base, type_paths)
-        type_name = _clean_type_label(str(raw_type).strip() if raw_type else "Unnamed Type")
-        if type_name == "Unnamed Type":
-            raw_family = _get_first_value(base, family_paths)
-            type_name = _clean_type_label(str(raw_family).strip() if raw_family else "Generic Model")
-
-        if not _is_all_caps_type_label(type_name):
-            continue
-
-        # Extract RAL code
-        ral_code = _get_ral_code(base)
-        
-        # Get color from RAL code first, fallback to material color
-        type_color = None
-        if ral_code:
-            type_color = _get_ral_color(ral_code)
-        
-        if not type_color:
-            raw_color = _get_first_value(base, color_paths)
-            type_color = _extract_color(raw_color)
-        
-        type_color = type_color or "#808080"
-
-        type_counts[type_name] = type_counts.get(type_name, 0.0) + 1.0
-        type_colors.setdefault(type_name, Counter())
-        type_colors[type_name][type_color] += 1
-        
-        if ral_code:
-            type_ral_codes.setdefault(type_name, Counter())
-            type_ral_codes[type_name][ral_code] += 1
-
-    if not type_counts:
-        raise ValueError("No generic model objects were found in model data.")
-
-    ranked = sorted(type_counts.items(), key=lambda item: item[1], reverse=True)
-    result: list[tuple[str, float, str, str | None]] = []
-    for name, count in ranked:
-        color = type_colors.get(name, Counter({"#808080": 1})).most_common(1)[0][0]
-        ral_code = type_ral_codes.get(name, Counter()).most_common(1)
-        ral = ral_code[0][0] if ral_code else None
-        result.append((name, count, color, ral))
-    return result
 
 
 def _build_pie_chart(
@@ -373,6 +327,29 @@ def automate_function(
     """Generate a generic-model-type pie chart from model data and type colors."""
     try:
         version_root_object = automate_context.receive_version()
+        
+        # Debug: Check what object structure we're working with
+        sample_objects = []
+        for i, base in enumerate(flatten_base(version_root_object)):
+            if _is_generic_model(base):
+                sample_objects.append(base)
+                if len(sample_objects) >= 1:  # Get first generic model
+                    break
+        
+        if sample_objects:
+            sample = sample_objects[0]
+            # Log available attributes and parameters
+            debug_info = f"\nDEBUG - Sample Generic Model:\n"
+            debug_info += f"Type: {type(sample)}\n"
+            debug_info += f"Attributes: {[attr for attr in dir(sample) if not attr.startswith('_')][:10]}\n"
+            if hasattr(sample, 'parameters'):
+                debug_info += f"Parameters: {list(sample.parameters.keys())[:10] if hasattr(sample.parameters, 'keys') else 'N/A'}\n"
+            if hasattr(sample, 'renderMaterial'):
+                debug_info += f"RenderMaterial: {sample.renderMaterial}\n"
+            if hasattr(sample, 'material'):
+                debug_info += f"Material: {sample.material}\n"
+            automate_context.report_progress(debug_info)
+        
         type_data = _extract_generic_model_type_data(version_root_object)
 
         chart_path = Path("./revit_colors_pie_chart.png")
