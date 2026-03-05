@@ -324,32 +324,9 @@ def automate_function(
     automate_context: AutomationContext,
     function_inputs: FunctionInputs,
 ) -> None:
-    """Generate a generic-model-type pie chart from model data and type colors."""
+    """Generate a generic-model-type pie chart from model data and type colors with RAL codes."""
     try:
         version_root_object = automate_context.receive_version()
-        
-        # Debug: Check what object structure we're working with
-        sample_objects = []
-        for i, base in enumerate(flatten_base(version_root_object)):
-            if _is_generic_model(base):
-                sample_objects.append(base)
-                if len(sample_objects) >= 1:  # Get first generic model
-                    break
-        
-        if sample_objects:
-            sample = sample_objects[0]
-            # Log available attributes and parameters
-            debug_info = f"\nDEBUG - Sample Generic Model:\n"
-            debug_info += f"Type: {type(sample)}\n"
-            debug_info += f"Attributes: {[attr for attr in dir(sample) if not attr.startswith('_')][:10]}\n"
-            if hasattr(sample, 'parameters'):
-                debug_info += f"Parameters: {list(sample.parameters.keys())[:10] if hasattr(sample.parameters, 'keys') else 'N/A'}\n"
-            if hasattr(sample, 'renderMaterial'):
-                debug_info += f"RenderMaterial: {sample.renderMaterial}\n"
-            if hasattr(sample, 'material'):
-                debug_info += f"Material: {sample.material}\n"
-            automate_context.report_progress(debug_info)
-        
         type_data = _extract_generic_model_type_data(version_root_object)
 
         chart_path = Path("./revit_colors_pie_chart.png")
