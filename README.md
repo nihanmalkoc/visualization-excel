@@ -13,11 +13,20 @@ It also has some sane defaults for development environment setups.
 
 ### Function input values for this project
 
-This implementation reads Generic Model elements directly from the triggering Revit model and creates a pie chart grouped by type.
+This implementation reads Generic Model elements directly from the triggering Revit model and creates a pie chart grouped by type **with RAL color codes**.
 
 - `chartTitle`: Optional chart title.
 
-All detected generic model types in the model are included automatically in the chart.
+All detected generic model types in the model are included automatically in the chart with their:
+- **RAL color codes** from material parameters (displayed in legend)
+- **Accurate RAL colors** - colors are extracted from RAL codes when available
+- Material colors as fallback when RAL code is not specified
+
+**Version 0.1.7 Features:**
+- ✅ RAL color code extraction from Revit material parameters
+- ✅ Automatic RAL-to-hex color conversion for accurate visualization
+- ✅ RAL codes displayed in pie chart legend (e.g., "WALL (RAL 9010)")
+- ✅ Supports multiple RAL parameter formats (RAL, RAL Code, Material RAL, etc.)
 
 The function stores `revit_colors_pie_chart.png` as a file result in the Automation run.
 
