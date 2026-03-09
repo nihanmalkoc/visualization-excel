@@ -1,6 +1,11 @@
 """Unit tests for Program Block area and RGB_COLOR extraction logic."""
 
-from main import _build_diagnostics_report, _extract_generic_model_type_data, _new_diagnostics
+from main import (
+    _build_diagnostics_report,
+    _clean_type_label,
+    _extract_generic_model_type_data,
+    _new_diagnostics,
+)
 
 
 class MockBase:
@@ -258,3 +263,9 @@ def test_fallback_area_and_rgb_search_with_diagnostics():
     report = _build_diagnostics_report(diagnostics)
     assert "program_block_elements_found: 3" in report
     assert "excluded_missing_or_invalid_area: 1" in report
+
+
+def test_clean_type_label_removes_generic_models_prefix():
+    """Legend labels should contain only the type name."""
+    assert _clean_type_label("Generic Models - SKY ZONE") == "SKY ZONE"
+    assert _clean_type_label("Program Block - HOTELS") == "HOTELS"

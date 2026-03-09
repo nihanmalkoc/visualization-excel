@@ -35,6 +35,10 @@ The function also stores `program_block_area_summary.csv` containing:
 - Percentage of total AREA
 - RGB color used in the chart
 
+Chart legend formatting:
+- Legend entries show only Program Block Type names
+- Legend is placed below the pie chart in horizontal layout
+
 If no valid area values are found, the function stores `program_block_area_diagnostics.txt`
 with parameter paths checked and exclusion counts.
 

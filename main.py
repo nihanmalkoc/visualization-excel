@@ -159,6 +159,12 @@ def _clean_type_label(raw_label: str) -> str:
     if "|" in label:
         label = label.split("|")[-1].strip()
 
+    # Common Revit/Speckle prefix cleanup.
+    if " - " in label:
+        left, right = label.split(" - ", 1)
+        if left.strip().lower() in {"generic models", "generic model", "program block"}:
+            label = right.strip()
+
     lower_label = label.lower()
     if lower_label.startswith("blocks"):
         label = label[6:].strip(" -_|:")
@@ -597,14 +603,8 @@ def _build_pie_chart(
     """Create and save a pie chart from Program Block area distribution."""
     selected = type_data
 
-    # Show type and area share together in the legend labels.
-    labels = []
-    for item in selected:
-        label = item[0]
-        area_value = item[1]
-        percent_value = item[2]
-        label = f"{label} ({area_value:.2f}, {percent_value:.1f}%)"
-        labels.append(label)
+    # Legend entries must show only the cleaned Program Block type names.
+    labels = [item[0] for item in selected]
     
     values = [item[2] for item in selected]
     colors = [item[3] for item in selected]
@@ -621,15 +621,16 @@ def _build_pie_chart(
     )
     ax.axis("equal")
     ax.set_title(chart_title)
+    legend_columns = min(4, max(1, len(labels)))
     ax.legend(
         wedges,
         labels,
-        title="Type (Area, Share)",
-        loc="center left",
-        bbox_to_anchor=(1.0, 0.5),
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.08),
+        ncol=legend_columns,
         frameon=False,
     )
-    fig.subplots_adjust(right=0.75)
+    fig.subplots_adjust(bottom=0.25)
     fig.savefig(output_path, dpi=150)
     plt.close(fig)
 
