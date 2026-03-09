@@ -129,15 +129,15 @@ def test_extract_area_from_instance_other_area_parameter():
 
 
 def test_extract_from_instance_parameters_other_group():
-    """Read Family/Type/AREA from Instance Parameters > Other structure."""
+    """Read AREA from Instance Parameters > Other while type/family come from normal fields."""
     root = MockBase(
         elements=[
             MockBase(
+                family="Program Block",
                 parameters={
+                    "Type Name": {"value": "HOTELS"},
                     "Instance Parameters": {
                         "Other": {
-                            "Family": "Program Block",
-                            "Type": "HOTELS",
                             "AREA": {"value": "100"},
                         }
                     }
@@ -145,11 +145,11 @@ def test_extract_from_instance_parameters_other_group():
                 type=MockBase(parameters={"RGB-CODE": {"value": "255, 0, 0"}}),
             ),
             MockBase(
+                family="Program Block",
                 parameters={
+                    "Type Name": {"value": "HOTELS"},
                     "Instance Parameters": {
                         "Other": {
-                            "Family": "Program Block",
-                            "Type": "HOTELS",
                             "AREA": "50",
                         }
                     }
@@ -157,11 +157,11 @@ def test_extract_from_instance_parameters_other_group():
                 type=MockBase(parameters={"RGB-CODE": {"value": "255, 0, 0"}}),
             ),
             MockBase(
+                family="Program Block",
                 parameters={
+                    "Type Name": {"value": "ENTERTAINMENT"},
                     "Instance Parameters": {
                         "Other": {
-                            "Family": "Program Block",
-                            "Type": "ENTERTAINMENT",
                             "AREA": "150",
                         }
                     }
