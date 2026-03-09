@@ -1,17 +1,17 @@
 {
   "speckleToken": "YOUR SPEKCLE TOKEN",
   "functionInputs": {
-    "chartTitle": "Generic Model Type Distribution"
+    "chartTitle": "Program Block Type Area Distribution"
   },
   "automationRunData": {
-    "project_id": "project id",
+    "project_id": "bd18c64445",
     "speckle_server_url": "https://latest.speckle.systems",
     "automation_id": "automation id",
     "automation_run_id": "automation run id",
     "function_run_id": "function run id",
     "triggers": [
       {
-        "payload": { "modelId": "model id", "versionId": "version id" },
+        "payload": { "modelId": "6dff2acc3c", "versionId": "version id" },
         "triggerType": "versionCreation"
       }
     ]

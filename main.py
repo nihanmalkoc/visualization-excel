@@ -2,6 +2,7 @@
 
 from collections import Counter
 from pathlib import Path
+import re
 from typing import Any
 
 import matplotlib.pyplot as plt
@@ -72,7 +73,7 @@ class FunctionInputs(AutomateBase):
     """User-defined inputs for generic model pie chart generation."""
 
     chart_title: str = Field(
-        default="Generic Model Type Distribution",
+        default="Program Block Type Area Distribution",
         title="Chart title",
         description="Title shown at the top of the chart.",
     )
@@ -123,6 +124,11 @@ def _extract_color(raw_color: Any) -> str | None:
         color_text = raw_color.strip()
         if color_text.startswith("#") and len(color_text) in (7, 9):
             return color_text[:7].lower()
+
+        # Accept RGB strings like "255, 180, 30" or "255 180 30".
+        rgb_match = re.findall(r"\d+(?:\.\d+)?", color_text)
+        if len(rgb_match) >= 3:
+            return _normalize_rgb_components(rgb_match[0], rgb_match[1], rgb_match[2])
 
     if isinstance(raw_color, (tuple, list)) and len(raw_color) >= 3:
         return _normalize_rgb_components(raw_color[0], raw_color[1], raw_color[2])
@@ -206,6 +212,74 @@ def _is_generic_model(base) -> bool:
     return any("generic" in text and "model" in text for text in checks)
 
 
+def _is_program_block_family(base) -> bool:
+    """Return True when element belongs to Program Block family."""
+    family_checks = [
+        str(getattr(base, "family", "")),
+        str(_get_first_value(base, [
+            "parameters.Family.value",
+            "parameters.Family Name.value",
+            "type.family",
+            "type.parameters.Family.value",
+            "type.parameters.Family Name.value",
+            "parameters.Family and Type.value",
+        ]) or ""),
+    ]
+    return any("program block" in text.lower() for text in family_checks)
+
+
+def _to_float(value: Any) -> float | None:
+    """Convert number-like values to float, including unit strings."""
+    if value is None:
+        return None
+
+    if isinstance(value, (int, float)):
+        return float(value)
+
+    if isinstance(value, str):
+        cleaned = value.strip().replace(",", ".")
+        try:
+            return float(cleaned)
+        except ValueError:
+            match = re.search(r"-?\d+(?:\.\d+)?", cleaned)
+            if match:
+                return float(match.group(0))
+
+    return None
+
+
+def _get_area(base) -> float | None:
+    """Extract area from common Revit/Speckle parameter paths."""
+    area = _get_first_value(base, [
+        "parameters.Area.value",
+        "parameters.AREA.value",
+        "parameters.Net Area.value",
+        "parameters.Gross Area.value",
+        "parameters.Host Area Computed.value",
+        "area",
+        "displayValue.area",
+    ])
+    area_value = _to_float(area)
+    if area_value is None or area_value <= 0:
+        return None
+    return area_value
+
+
+def _get_rgb_code_color(base) -> str | None:
+    """Extract color from RGB-CODE type/property fields."""
+    rgb_code = _get_first_value(base, [
+        "parameters.RGB-CODE.value",
+        "parameters.RGB CODE.value",
+        "parameters.RGB_CODE.value",
+        "parameters.RGB.value",
+        "type.parameters.RGB-CODE.value",
+        "type.parameters.RGB CODE.value",
+        "type.parameters.RGB_CODE.value",
+        "type.parameters.RGB.value",
+    ])
+    return _extract_color(rgb_code)
+
+
 def _get_ral_code(base) -> str | None:
     """Extract RAL code from Revit object parameters or material name."""
     import re
@@ -273,6 +347,67 @@ def _get_ral_color(ral_code: str | None) -> str | None:
 
 
 def _extract_generic_model_type_data(version_root_object) -> list[tuple[str, float, str, str | None]]:
+    """Collect Program Block area distribution and RGB-CODE colors by type."""
+    all_bases = list(flatten_base(version_root_object))
+    candidate_bases = [base for base in all_bases if _is_program_block_family(base)]
+
+    type_area_totals: Counter[str] = Counter()
+    type_colors: dict[str, str] = {}
+
+    for base in candidate_bases:
+        area = _get_area(base)
+        if area is None:
+            continue
+
+        raw_type_name = _get_first_value(base, [
+            "parameters.Type Name.value",
+            "parameters.Type.value",
+            "parameters.Family and Type.value",
+            "type.parameters.Type Name.value",
+            "type.name",
+            "name",
+            "displayValue.name",
+        ])
+        type_name = _clean_type_label(str(raw_type_name or "Unnamed Type"))
+        if _is_all_caps_type_label(type_name):
+            type_name = type_name.title()
+
+        type_area_totals[type_name] += area
+
+        if type_name not in type_colors:
+            color = _get_rgb_code_color(base)
+            if not color:
+                color = _extract_color(
+                    _get_first_value(base, [
+                        "renderMaterial.diffuse",
+                        "renderMaterial.color",
+                        "material.diffuse",
+                        "material.color",
+                        "displayStyle.color",
+                        "color",
+                    ])
+                )
+            if color:
+                type_colors[type_name] = color
+
+    if not type_area_totals:
+        return []
+
+    default_palette = plt.get_cmap("tab20").colors
+    ordered_types = sorted(type_area_totals.items(), key=lambda item: item[1], reverse=True)
+    total_area = sum(type_area_totals.values())
+
+    result: list[tuple[str, float, str, str | None]] = []
+    for index, (type_name, area) in enumerate(ordered_types):
+        color = type_colors.get(type_name)
+        if not color:
+            palette_rgb = default_palette[index % len(default_palette)]
+            color = _normalize_rgb_components(*palette_rgb[:3]) or "#999999"
+
+        percentage = (area / total_area) * 100
+        result.append((type_name, percentage, color, f"{area:.2f}"))
+
+    return result
 
 
 def _build_pie_chart(
@@ -280,16 +415,16 @@ def _build_pie_chart(
     chart_title: str,
     output_path: Path,
 ) -> None:
-    """Create and save a pie chart from generic model type data with RAL codes."""
+    """Create and save a pie chart from Program Block area distribution."""
     selected = type_data
 
-    # Add RAL codes to labels if available
+    # Show type and total area together in the legend labels.
     labels = []
     for item in selected:
         label = item[0]
-        ral_code = item[3] if len(item) > 3 else None
-        if ral_code:
-            label = f"{label} (RAL {ral_code})"
+        area_text = item[3] if len(item) > 3 else None
+        if area_text:
+            label = f"{label} ({area_text} m2)"
         labels.append(label)
     
     values = [item[1] for item in selected]
@@ -310,7 +445,7 @@ def _build_pie_chart(
     ax.legend(
         wedges,
         labels,
-        title="Type",
+        title="Type (Total Area)",
         loc="center left",
         bbox_to_anchor=(1.0, 0.5),
         frameon=False,
@@ -324,10 +459,15 @@ def automate_function(
     automate_context: AutomationContext,
     function_inputs: FunctionInputs,
 ) -> None:
-    """Generate a generic-model-type pie chart from model data and type colors with RAL codes."""
+    """Generate Program Block type pie chart by area using RGB-CODE colors."""
     try:
         version_root_object = automate_context.receive_version()
         type_data = _extract_generic_model_type_data(version_root_object)
+
+        if not type_data:
+            raise ValueError(
+                "No Program Block family elements with valid Area were found."
+            )
 
         chart_path = Path("./revit_colors_pie_chart.png")
         _build_pie_chart(
@@ -338,7 +478,7 @@ def automate_function(
 
         automate_context.store_file_result(str(chart_path))
         automate_context.mark_run_success(
-            f"Type pie chart created successfully with {len(type_data)} generic model entries."
+            f"Program Block area pie chart created successfully with {len(type_data)} types."
         )
     except Exception as error:  # noqa: BLE001
         automate_context.mark_run_failed(f"Pie chart generation failed: {error}")
