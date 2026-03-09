@@ -1,4 +1,4 @@
-"""Unit tests for Program Block area and RGB-CODE extraction logic."""
+"""Unit tests for Program Block area and RGB_COLOR extraction logic."""
 
 from main import _extract_generic_model_type_data
 
@@ -10,8 +10,8 @@ class MockBase:
         self.__dict__.update(kwargs)
 
 
-def test_extract_program_block_area_and_rgb_code():
-    """Aggregate Program Block areas by type and use RGB-CODE for colors."""
+def test_extract_program_block_area_and_rgb_color():
+    """Aggregate Program Block areas by type and use RGB_COLOR for colors."""
     root = MockBase(
         elements=[
             MockBase(
@@ -24,7 +24,9 @@ def test_extract_program_block_area_and_rgb_code():
                 },
                 type=MockBase(
                     parameters={
-                        "RGB-CODE": {"value": "255, 0, 0"},
+                        "Text": {
+                            "RGB_COLOR": {"value": "255, 0, 0"},
+                        }
                     }
                 ),
             ),
@@ -50,7 +52,9 @@ def test_extract_program_block_area_and_rgb_code():
                 },
                 type=MockBase(
                     parameters={
-                        "RGB-CODE": {"value": "#00ff00"},
+                        "Text": {
+                            "RGB_COLOR": {"value": "#00ff00"},
+                        }
                     }
                 ),
             ),
@@ -64,7 +68,9 @@ def test_extract_program_block_area_and_rgb_code():
                 },
                 type=MockBase(
                     parameters={
-                        "RGB-CODE": {"value": "0,0,255"},
+                        "Text": {
+                            "RGB_COLOR": {"value": "0,0,255"},
+                        }
                     }
                 ),
             ),
@@ -75,14 +81,16 @@ def test_extract_program_block_area_and_rgb_code():
 
     # Sorted by descending area, so Type B should come first.
     assert data[0][0] == "Type B"
-    assert data[0][2] == "#00ff00"
-    assert data[0][3] == "56.3%"
+    assert data[0][1] == 20
+    assert abs(data[0][2] - 56.33802816901409) < 1e-9
+    assert data[0][3] == "#00ff00"
 
     assert data[1][0] == "Type A"
-    assert data[1][2] == "#ff0000"
-    assert data[1][3] == "43.7%"
+    assert data[1][1] == 15.5
+    assert abs(data[1][2] - 43.66197183098591) < 1e-9
+    assert data[1][3] == "#ff0000"
 
-    total_share = data[0][1] + data[1][1]
+    total_share = data[0][2] + data[1][2]
     assert abs(total_share - 100) < 0.001
 
 
@@ -100,7 +108,9 @@ def test_extract_area_from_instance_other_area_parameter():
                 },
                 type=MockBase(
                     parameters={
-                        "RGB-CODE": {"value": "0, 0, 255"},
+                        "Text": {
+                            "RGB_COLOR": {"value": "0, 0, 255"},
+                        }
                     }
                 ),
             ),
@@ -114,7 +124,9 @@ def test_extract_area_from_instance_other_area_parameter():
                 },
                 type=MockBase(
                     parameters={
-                        "RGB-CODE": {"value": "255, 255, 0"},
+                        "Text": {
+                            "RGB_COLOR": {"value": "255, 255, 0"},
+                        }
                     }
                 ),
             ),
@@ -124,8 +136,8 @@ def test_extract_area_from_instance_other_area_parameter():
     data = _extract_generic_model_type_data(root)
     labels = {item[0]: item for item in data}
 
-    assert labels["Type C"][3] == "60.0%"
-    assert labels["Type D"][3] == "40.0%"
+    assert labels["Type C"][2] == 60.0
+    assert labels["Type D"][2] == 40.0
 
 
 def test_extract_from_instance_parameters_other_group():
@@ -142,7 +154,7 @@ def test_extract_from_instance_parameters_other_group():
                         }
                     }
                 },
-                type=MockBase(parameters={"RGB-CODE": {"value": "255, 0, 0"}}),
+                type=MockBase(parameters={"Text": {"RGB_COLOR": {"value": "255, 0, 0"}}}),
             ),
             MockBase(
                 family="Program Block",
@@ -154,7 +166,7 @@ def test_extract_from_instance_parameters_other_group():
                         }
                     }
                 },
-                type=MockBase(parameters={"RGB-CODE": {"value": "255, 0, 0"}}),
+                type=MockBase(parameters={"Text": {"RGB_COLOR": {"value": "255, 0, 0"}}}),
             ),
             MockBase(
                 family="Program Block",
@@ -166,7 +178,7 @@ def test_extract_from_instance_parameters_other_group():
                         }
                     }
                 },
-                type=MockBase(parameters={"RGB-CODE": {"value": "0, 255, 0"}}),
+                type=MockBase(parameters={"Text": {"RGB_COLOR": {"value": "0, 255, 0"}}}),
             ),
         ]
     )
@@ -174,5 +186,9 @@ def test_extract_from_instance_parameters_other_group():
     data = _extract_generic_model_type_data(root)
     labels = {item[0]: item for item in data}
 
-    assert labels["Hotels"][3] == "50.0%"
-    assert labels["Entertainment"][3] == "50.0%"
+    assert labels["Hotels"][1] == 150.0
+    assert labels["Hotels"][2] == 50.0
+    assert labels["Hotels"][3] == "#ff0000"
+    assert labels["Entertainment"][1] == 150.0
+    assert labels["Entertainment"][2] == 50.0
+    assert labels["Entertainment"][3] == "#00ff00"

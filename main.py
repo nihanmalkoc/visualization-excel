@@ -1,5 +1,6 @@
 """Speckle Automate function for generic model type pie charts."""
 
+import csv
 from collections import Counter
 from pathlib import Path
 import re
@@ -272,21 +273,25 @@ def _get_area(base) -> float | None:
     return area_value
 
 
-def _get_rgb_code_color(base) -> str | None:
-    """Extract color from type parameter RGB-CODE only."""
-    rgb_code = _get_first_value(base, [
-        "type.parameters.RGB-CODE.value",
-        "type.parameters.RGB-CODE",
-        "type.parameters.RGB CODE.value",
-        "type.parameters.RGB CODE",
-        "type.parameters.RGB_CODE.value",
-        "type.parameters.RGB_CODE",
+def _get_type_rgb_color(base) -> str | None:
+    """Extract RGB_COLOR from type parameters text group."""
+    rgb_value = _get_first_value(base, [
+        "parameters.Type Parameters.Text.RGB_COLOR.value",
+        "parameters.Type Parameters.Text.RGB_COLOR",
+        "parameters.typeParameters.text.RGB_COLOR.value",
+        "parameters.typeParameters.text.RGB_COLOR",
+        "type.parameters.Text.RGB_COLOR.value",
+        "type.parameters.Text.RGB_COLOR",
+        "type.parameters.text.RGB_COLOR.value",
+        "type.parameters.text.RGB_COLOR",
+        "type.parameters.RGB_COLOR.value",
+        "type.parameters.RGB_COLOR",
     ])
 
-    if isinstance(rgb_code, dict):
-        rgb_code = rgb_code.get("value", rgb_code.get("Value", rgb_code.get("displayValue", rgb_code)))
+    if isinstance(rgb_value, dict):
+        rgb_value = rgb_value.get("value", rgb_value.get("Value", rgb_value.get("displayValue", rgb_value)))
 
-    return _extract_color(rgb_code)
+    return _extract_color(rgb_value)
 
 
 def _get_ral_code(base) -> str | None:
@@ -355,8 +360,8 @@ def _get_ral_color(ral_code: str | None) -> str | None:
     return None
 
 
-def _extract_generic_model_type_data(version_root_object) -> list[tuple[str, float, str, str | None]]:
-    """Collect Program Block area distribution and RGB-CODE colors by type."""
+def _extract_generic_model_type_data(version_root_object) -> list[tuple[str, float, float, str]]:
+    """Collect Program Block area totals, percentages, and RGB colors by type."""
     all_bases = list(flatten_base(version_root_object))
     candidate_bases = [base for base in all_bases if _is_program_block_family(base)]
 
@@ -384,7 +389,7 @@ def _extract_generic_model_type_data(version_root_object) -> list[tuple[str, flo
         type_area_totals[type_name] += area
 
         if type_name not in type_colors:
-            color = _get_rgb_code_color(base)
+            color = _get_type_rgb_color(base)
             if color:
                 type_colors[type_name] = color
 
@@ -395,7 +400,7 @@ def _extract_generic_model_type_data(version_root_object) -> list[tuple[str, flo
     ordered_types = sorted(type_area_totals.items(), key=lambda item: item[1], reverse=True)
     total_area = sum(type_area_totals.values())
 
-    result: list[tuple[str, float, str, str | None]] = []
+    result: list[tuple[str, float, float, str]] = []
     for index, (type_name, area) in enumerate(ordered_types):
         color = type_colors.get(type_name)
         if not color:
@@ -403,13 +408,22 @@ def _extract_generic_model_type_data(version_root_object) -> list[tuple[str, flo
             color = _normalize_rgb_components(*palette_rgb[:3]) or "#999999"
 
         percentage = (area / total_area) * 100
-        result.append((type_name, percentage, color, f"{percentage:.1f}%"))
+        result.append((type_name, area, percentage, color))
 
     return result
 
 
+def _write_summary_csv(type_data: list[tuple[str, float, float, str]], output_path: Path) -> None:
+    """Write per-type area summary for downstream review and validation."""
+    with output_path.open("w", newline="", encoding="utf-8") as csv_file:
+        writer = csv.writer(csv_file)
+        writer.writerow(["program_block_type", "total_area", "percentage_of_total_area", "rgb_color"])
+        for type_name, total_area, percentage, rgb_color in type_data:
+            writer.writerow([type_name, f"{total_area:.2f}", f"{percentage:.2f}", rgb_color])
+
+
 def _build_pie_chart(
-    type_data: list[tuple[str, float, str, str | None]],
+    type_data: list[tuple[str, float, float, str]],
     chart_title: str,
     output_path: Path,
 ) -> None:
@@ -420,13 +434,13 @@ def _build_pie_chart(
     labels = []
     for item in selected:
         label = item[0]
-        percent_text = item[3] if len(item) > 3 else None
-        if percent_text:
-            label = f"{label} ({percent_text})"
+        area_value = item[1]
+        percent_value = item[2]
+        label = f"{label} ({area_value:.2f}, {percent_value:.1f}%)"
         labels.append(label)
     
-    values = [item[1] for item in selected]
-    colors = [item[2] for item in selected]
+    values = [item[2] for item in selected]
+    colors = [item[3] for item in selected]
 
     fig, ax = plt.subplots(figsize=(12, 8))
     wedges, _, _ = ax.pie(
@@ -443,7 +457,7 @@ def _build_pie_chart(
     ax.legend(
         wedges,
         labels,
-        title="Type (Area Share)",
+        title="Type (Area, Share)",
         loc="center left",
         bbox_to_anchor=(1.0, 0.5),
         frameon=False,
@@ -457,7 +471,7 @@ def automate_function(
     automate_context: AutomationContext,
     function_inputs: FunctionInputs,
 ) -> None:
-    """Generate Program Block type pie chart by area using RGB-CODE colors."""
+    """Generate Program Block area pie chart and CSV using type RGB_COLOR values."""
     try:
         version_root_object = automate_context.receive_version()
         type_data = _extract_generic_model_type_data(version_root_object)
@@ -468,15 +482,18 @@ def automate_function(
             )
 
         chart_path = Path("./revit_colors_pie_chart.png")
+        summary_path = Path("./program_block_area_summary.csv")
         _build_pie_chart(
             type_data=type_data,
             chart_title=function_inputs.chart_title,
             output_path=chart_path,
         )
+        _write_summary_csv(type_data, summary_path)
 
         automate_context.store_file_result(str(chart_path))
+        automate_context.store_file_result(str(summary_path))
         automate_context.mark_run_success(
-            f"Program Block area pie chart created successfully with {len(type_data)} types."
+            f"Program Block area analysis created successfully with {len(type_data)} types."
         )
     except Exception as error:  # noqa: BLE001
         automate_context.mark_run_failed(f"Pie chart generation failed: {error}")

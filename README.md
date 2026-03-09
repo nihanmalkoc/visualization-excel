@@ -19,14 +19,20 @@ This implementation reads elements from the `Program Block` family in the trigge
 
 All detected `Program Block` types are included automatically in the chart with their:
 - Type share based on total `Area`
-- Colors from each type's `RGB-CODE` property
-- Fallback colors when an `RGB-CODE` value is missing
+- Colors from each type's `RGB_COLOR` type parameter (Type Parameters -> Text)
+- Fallback colors when an `RGB_COLOR` value is missing
 
 **Version 0.2.x Features:**
 - Program Block family filtering
 - Pie chart distribution by area (not element count)
-- RGB-CODE driven pie/legend colors per type
+- RGB_COLOR driven pie/legend colors per type
 - Pie chart and legend show each type's area share as percentage
+
+The function also stores `program_block_area_summary.csv` containing:
+- Program Block Type name
+- Total AREA per Type
+- Percentage of total AREA
+- RGB color used in the chart
 
 The function stores `revit_colors_pie_chart.png` as a file result in the Automation run.
 
