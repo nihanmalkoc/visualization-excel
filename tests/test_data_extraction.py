@@ -18,22 +18,32 @@ def test_extract_program_block_area_and_rgb_code():
                 family="Program Block",
                 parameters={
                     "Type Name": {"value": "Type A"},
-                    "Area": {"value": 10},
-                    "RGB-CODE": {"value": "255, 0, 0"},
+                    "other": {
+                        "AREA": {"value": 10},
+                    },
                 },
+                type=MockBase(
+                    parameters={
+                        "RGB-CODE": {"value": "255, 0, 0"},
+                    }
+                ),
             ),
             MockBase(
                 family="Program Block",
                 parameters={
                     "Type Name": {"value": "Type A"},
-                    "Area": {"value": "5.5 m2"},
+                    "other": {
+                        "AREA": {"value": "5.5 m2"},
+                    },
                 },
             ),
             MockBase(
                 family="Program Block",
                 parameters={
                     "Type Name": {"value": "Type B"},
-                    "Area": {"value": 20},
+                    "other": {
+                        "AREA": {"value": 20},
+                    },
                 },
                 type=MockBase(
                     parameters={
@@ -45,9 +55,15 @@ def test_extract_program_block_area_and_rgb_code():
                 family="Other Family",
                 parameters={
                     "Type Name": {"value": "Ignored"},
-                    "Area": {"value": 999},
-                    "RGB-CODE": {"value": "0,0,255"},
+                    "other": {
+                        "AREA": {"value": 999},
+                    },
                 },
+                type=MockBase(
+                    parameters={
+                        "RGB-CODE": {"value": "0,0,255"},
+                    }
+                ),
             ),
         ]
     )
@@ -68,24 +84,36 @@ def test_extract_program_block_area_and_rgb_code():
 
 
 def test_extract_area_from_uppercase_area_parameter():
-    """Read AREA when parameter is uppercase and not always under .value."""
+    """Read AREA from parameters.other group, including scalar payloads."""
     root = MockBase(
         elements=[
             MockBase(
                 family="Program Block",
                 parameters={
                     "Type Name": {"value": "Type C"},
-                    "AREA": {"value": "12.0"},
-                    "RGB-CODE": {"value": "0, 0, 255"},
+                    "other": {
+                        "AREA": {"value": "12.0"},
+                    },
                 },
+                type=MockBase(
+                    parameters={
+                        "RGB-CODE": {"value": "0, 0, 255"},
+                    }
+                ),
             ),
             MockBase(
                 family="Program Block",
                 parameters={
                     "Type Name": {"value": "Type D"},
-                    "AREA": "8.0",
-                    "RGB-CODE": {"value": "255, 255, 0"},
+                    "other": {
+                        "AREA": "8.0",
+                    },
                 },
+                type=MockBase(
+                    parameters={
+                        "RGB-CODE": {"value": "255, 255, 0"},
+                    }
+                ),
             ),
         ]
     )

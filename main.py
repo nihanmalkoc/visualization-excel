@@ -249,22 +249,14 @@ def _to_float(value: Any) -> float | None:
 
 
 def _get_area(base) -> float | None:
-    """Extract area from common Revit/Speckle parameter paths.
-
-    Some models expose `AREA` directly as a scalar or as a parameter object with
-    nested metadata, so we normalize those forms before numeric conversion.
-    """
+    """Extract AREA from instance parameters.other.* group only."""
     area = _get_first_value(base, [
-        "parameters.AREA.value",
-        "parameters.AREA",
-        "parameters.Area.value",
-        "parameters.Area",
-        "parameters.NET AREA.value",
-        "parameters.Net Area.value",
-        "parameters.Gross Area.value",
-        "parameters.Host Area Computed.value",
-        "area",
-        "displayValue.area",
+        "parameters.other.AREA.value",
+        "parameters.other.AREA",
+        "parameters.Other.AREA.value",
+        "parameters.Other.AREA",
+        "parameters.OTHER.AREA.value",
+        "parameters.OTHER.AREA",
     ])
 
     if isinstance(area, dict):
@@ -277,17 +269,19 @@ def _get_area(base) -> float | None:
 
 
 def _get_rgb_code_color(base) -> str | None:
-    """Extract color from RGB-CODE type/property fields."""
+    """Extract color from type parameter RGB-CODE only."""
     rgb_code = _get_first_value(base, [
-        "parameters.RGB-CODE.value",
-        "parameters.RGB CODE.value",
-        "parameters.RGB_CODE.value",
-        "parameters.RGB.value",
         "type.parameters.RGB-CODE.value",
+        "type.parameters.RGB-CODE",
         "type.parameters.RGB CODE.value",
+        "type.parameters.RGB CODE",
         "type.parameters.RGB_CODE.value",
-        "type.parameters.RGB.value",
+        "type.parameters.RGB_CODE",
     ])
+
+    if isinstance(rgb_code, dict):
+        rgb_code = rgb_code.get("value", rgb_code.get("Value", rgb_code.get("displayValue", rgb_code)))
+
     return _extract_color(rgb_code)
 
 
@@ -387,17 +381,6 @@ def _extract_generic_model_type_data(version_root_object) -> list[tuple[str, flo
 
         if type_name not in type_colors:
             color = _get_rgb_code_color(base)
-            if not color:
-                color = _extract_color(
-                    _get_first_value(base, [
-                        "renderMaterial.diffuse",
-                        "renderMaterial.color",
-                        "material.diffuse",
-                        "material.color",
-                        "displayStyle.color",
-                        "color",
-                    ])
-                )
             if color:
                 type_colors[type_name] = color
 
