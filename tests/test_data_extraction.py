@@ -1,6 +1,6 @@
 """Unit tests for Program Block area and RGB_COLOR extraction logic."""
 
-from main import _extract_generic_model_type_data
+from main import _build_diagnostics_report, _extract_generic_model_type_data, _new_diagnostics
 
 
 class MockBase:
@@ -192,3 +192,69 @@ def test_extract_from_instance_parameters_other_group():
     assert labels["Entertainment"][1] == 150.0
     assert labels["Entertainment"][2] == 50.0
     assert labels["Entertainment"][3] == "#00ff00"
+
+
+def test_fallback_area_and_rgb_search_with_diagnostics():
+    """Fallback search should pick Gross Area and rgb_color-like fields from type tree."""
+    diagnostics = _new_diagnostics()
+    root = MockBase(
+        elements=[
+            MockBase(
+                family="Program Block",
+                parameters={
+                    "Type Name": {"value": "OFFICE"},
+                    "Instance Parameters": {
+                        "Other": {
+                            "Gross Area": "120.5",
+                        }
+                    },
+                    "Type Parameters": {
+                        "Text": {
+                            "My RGB Color": "227,117,232",
+                        }
+                    },
+                },
+                type=MockBase(parameters={}),
+            ),
+            MockBase(
+                family="Program Block",
+                parameters={
+                    "Type Name": {"value": "OFFICE"},
+                    "Instance Parameters": {
+                        "Other": {
+                            "Program Area": "79.5",
+                        }
+                    },
+                },
+                type=MockBase(parameters={}),
+            ),
+            MockBase(
+                family="Program Block",
+                parameters={
+                    "Type Name": {"value": "INVALID"},
+                    "Instance Parameters": {
+                        "Other": {
+                            "AREA": "not-a-number",
+                        }
+                    },
+                },
+                type=MockBase(parameters={}),
+            ),
+        ]
+    )
+
+    data = _extract_generic_model_type_data(root, diagnostics)
+    assert len(data) == 1
+    assert data[0][0] == "Office"
+    assert data[0][1] == 200.0
+    assert data[0][2] == 100.0
+    assert data[0][3] == "#e375e8"
+
+    assert diagnostics["program_block_elements_found"] == 3
+    assert diagnostics["excluded_missing_or_invalid_area"] == 1
+    assert "Gross Area" in diagnostics["area_parameter_names_detected"]
+    assert "Program Area" in diagnostics["area_parameter_names_detected"]
+
+    report = _build_diagnostics_report(diagnostics)
+    assert "program_block_elements_found: 3" in report
+    assert "excluded_missing_or_invalid_area: 1" in report

@@ -21,6 +21,7 @@ All detected `Program Block` types are included automatically in the chart with 
 - Type share based on total `Area`
 - Colors from each type's `RGB_COLOR` type parameter (Type Parameters -> Text)
 - Fallback colors when an `RGB_COLOR` value is missing
+- Robust area lookup fallback (`AREA`, `Area`, `Gross Area`, `Program Area`) across parameter tree
 
 **Version 0.2.x Features:**
 - Program Block family filtering
@@ -33,6 +34,9 @@ The function also stores `program_block_area_summary.csv` containing:
 - Total AREA per Type
 - Percentage of total AREA
 - RGB color used in the chart
+
+If no valid area values are found, the function stores `program_block_area_diagnostics.txt`
+with parameter paths checked and exclusion counts.
 
 The function stores `revit_colors_pie_chart.png` as a file result in the Automation run.
 

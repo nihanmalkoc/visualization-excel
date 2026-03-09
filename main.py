@@ -249,9 +249,79 @@ def _to_float(value: Any) -> float | None:
     return None
 
 
-def _get_area(base) -> float | None:
-    """Extract AREA from instance parameter groups under Other."""
-    area = _get_first_value(base, [
+def _iter_tree_scalars(node: Any, path: str = "", visited: set[int] | None = None):
+    """Yield scalar-like values from nested dict/object/list trees with paths."""
+    if visited is None:
+        visited = set()
+
+    node_id = id(node)
+    if node_id in visited:
+        return
+    visited.add(node_id)
+
+    if isinstance(node, dict):
+        for key, value in node.items():
+            key_str = str(key)
+            child_path = f"{path}.{key_str}" if path else key_str
+            if isinstance(value, dict):
+                extracted = value.get("value", value.get("Value", value.get("displayValue")))
+                if extracted is not None and not isinstance(extracted, (dict, list, tuple, set)):
+                    yield child_path, extracted
+                yield from _iter_tree_scalars(value, child_path, visited)
+            elif isinstance(value, (list, tuple, set)):
+                for index, item in enumerate(value):
+                    yield from _iter_tree_scalars(item, f"{child_path}[{index}]", visited)
+            elif hasattr(value, "__dict__") and not isinstance(value, (str, bytes, int, float, bool)):
+                yield from _iter_tree_scalars(value, child_path, visited)
+            else:
+                yield child_path, value
+        return
+
+    if isinstance(node, (list, tuple, set)):
+        for index, item in enumerate(node):
+            child_path = f"{path}[{index}]" if path else f"[{index}]"
+            yield from _iter_tree_scalars(item, child_path, visited)
+        return
+
+    if hasattr(node, "__dict__") and not isinstance(node, (str, bytes, int, float, bool)):
+        yield from _iter_tree_scalars(vars(node), path, visited)
+
+
+def _path_parameter_name(path: str) -> str:
+    """Return most likely parameter name from a nested path."""
+    cleaned = path.replace("[", ".").replace("]", "")
+    parts = [part for part in cleaned.split(".") if part]
+    if not parts:
+        return ""
+    if parts[-1].lower() in {"value", "displayvalue"} and len(parts) > 1:
+        return parts[-2]
+    return parts[-1]
+
+
+def _collect_named_values(root: Any, target_names: set[str]):
+    """Collect scalar parameter values whose terminal names match target names."""
+    matches: list[tuple[str, str, Any]] = []
+    for path, value in _iter_tree_scalars(root):
+        param_name = _path_parameter_name(path)
+        if param_name.lower() in target_names:
+            matches.append((path, param_name, value))
+    return matches
+
+
+def _new_diagnostics() -> dict[str, Any]:
+    """Initialize diagnostics container for extraction analysis."""
+    return {
+        "program_block_elements_found": 0,
+        "excluded_missing_or_invalid_area": 0,
+        "area_parameter_names_detected": set(),
+        "area_checked_paths": set(),
+        "rgb_checked_paths": set(),
+    }
+
+
+def _get_area(base, diagnostics: dict[str, Any] | None = None) -> float | None:
+    """Extract area from preferred paths and fallback area-like parameters."""
+    preferred_paths = [
         "parameters.other.AREA.value",
         "parameters.other.AREA",
         "parameters.Other.AREA.value",
@@ -262,20 +332,44 @@ def _get_area(base) -> float | None:
         "parameters.Instance Parameters.Other.AREA",
         "parameters.instanceParameters.other.AREA.value",
         "parameters.instanceParameters.other.AREA",
-    ])
+    ]
+    if diagnostics is not None:
+        diagnostics["area_checked_paths"].update(preferred_paths)
+
+    area = _get_first_value(base, preferred_paths)
 
     if isinstance(area, dict):
         area = area.get("value", area.get("Value", area.get("displayValue", area)))
 
     area_value = _to_float(area)
-    if area_value is None or area_value <= 0:
-        return None
-    return area_value
+    if area_value is not None and area_value > 0:
+        return area_value
+
+    # Fallback: scan all parameters for area-like names before discarding.
+    parameter_tree = _get_first_value(base, ["parameters", "Properties.Parameters"]) or getattr(base, "parameters", None)
+    if parameter_tree is None:
+        parameter_tree = base
+
+    area_aliases = {"area", "gross area", "program area"}
+    matched_values = _collect_named_values(parameter_tree, area_aliases)
+
+    for path, param_name, raw_value in matched_values:
+        if diagnostics is not None:
+            diagnostics["area_parameter_names_detected"].add(param_name)
+            diagnostics["area_checked_paths"].add(f"search:{path}")
+        value = raw_value
+        if isinstance(value, dict):
+            value = value.get("value", value.get("Value", value.get("displayValue", value)))
+        parsed = _to_float(value)
+        if parsed is not None and parsed > 0:
+            return parsed
+
+    return None
 
 
-def _get_type_rgb_color(base) -> str | None:
-    """Extract RGB_COLOR from type parameters text group."""
-    rgb_value = _get_first_value(base, [
+def _get_type_rgb_color(base, diagnostics: dict[str, Any] | None = None) -> str | None:
+    """Extract RGB color from preferred paths, then by searching type parameter tree."""
+    preferred_paths = [
         "parameters.Type Parameters.Text.RGB_COLOR.value",
         "parameters.Type Parameters.Text.RGB_COLOR",
         "parameters.typeParameters.text.RGB_COLOR.value",
@@ -286,12 +380,40 @@ def _get_type_rgb_color(base) -> str | None:
         "type.parameters.text.RGB_COLOR",
         "type.parameters.RGB_COLOR.value",
         "type.parameters.RGB_COLOR",
-    ])
+    ]
+    if diagnostics is not None:
+        diagnostics["rgb_checked_paths"].update(preferred_paths)
+
+    rgb_value = _get_first_value(base, preferred_paths)
 
     if isinstance(rgb_value, dict):
         rgb_value = rgb_value.get("value", rgb_value.get("Value", rgb_value.get("displayValue", rgb_value)))
 
-    return _extract_color(rgb_value)
+    color = _extract_color(rgb_value)
+    if color:
+        return color
+
+    # Fallback: search type parameter tree for text values that look like RGB color.
+    type_tree = None
+    for candidate_path in ["type.parameters", "parameters.Type Parameters", "parameters.typeParameters"]:
+        candidate = _get_nested_attr(base, candidate_path)
+        if candidate:
+            type_tree = candidate
+            break
+
+    if type_tree is None:
+        return None
+
+    for path, raw_value in _iter_tree_scalars(type_tree):
+        param_name = _path_parameter_name(path).lower()
+        if "rgb" in param_name and "color" in param_name:
+            if diagnostics is not None:
+                diagnostics["rgb_checked_paths"].add(f"search:{path}")
+            parsed = _extract_color(raw_value)
+            if parsed:
+                return parsed
+
+    return None
 
 
 def _get_ral_code(base) -> str | None:
@@ -360,17 +482,25 @@ def _get_ral_color(ral_code: str | None) -> str | None:
     return None
 
 
-def _extract_generic_model_type_data(version_root_object) -> list[tuple[str, float, float, str]]:
+def _extract_generic_model_type_data(
+    version_root_object,
+    diagnostics: dict[str, Any] | None = None,
+) -> list[tuple[str, float, float, str]]:
     """Collect Program Block area totals, percentages, and RGB colors by type."""
+    if diagnostics is None:
+        diagnostics = _new_diagnostics()
+
     all_bases = list(flatten_base(version_root_object))
     candidate_bases = [base for base in all_bases if _is_program_block_family(base)]
+    diagnostics["program_block_elements_found"] = len(candidate_bases)
 
     type_area_totals: Counter[str] = Counter()
     type_colors: dict[str, str] = {}
 
     for base in candidate_bases:
-        area = _get_area(base)
+        area = _get_area(base, diagnostics)
         if area is None:
+            diagnostics["excluded_missing_or_invalid_area"] += 1
             continue
 
         raw_type_name = _get_first_value(base, [
@@ -389,7 +519,7 @@ def _extract_generic_model_type_data(version_root_object) -> list[tuple[str, flo
         type_area_totals[type_name] += area
 
         if type_name not in type_colors:
-            color = _get_type_rgb_color(base)
+            color = _get_type_rgb_color(base, diagnostics)
             if color:
                 type_colors[type_name] = color
 
@@ -411,6 +541,43 @@ def _extract_generic_model_type_data(version_root_object) -> list[tuple[str, flo
         result.append((type_name, area, percentage, color))
 
     return result
+
+
+def _build_diagnostics_report(diagnostics: dict[str, Any]) -> str:
+    """Build a human-readable diagnostics summary report."""
+    area_names = sorted(diagnostics["area_parameter_names_detected"])
+    checked_paths = sorted(diagnostics["area_checked_paths"])
+    rgb_paths = sorted(diagnostics["rgb_checked_paths"])
+
+    lines = [
+        "Program Block Area Diagnostics",
+        f"program_block_elements_found: {diagnostics['program_block_elements_found']}",
+        f"excluded_missing_or_invalid_area: {diagnostics['excluded_missing_or_invalid_area']}",
+        "detected_area_parameter_names:",
+    ]
+    if area_names:
+        lines.extend([f"- {name}" for name in area_names])
+    else:
+        lines.append("- (none)")
+
+    lines.append("checked_area_paths:")
+    if checked_paths:
+        lines.extend([f"- {path}" for path in checked_paths])
+    else:
+        lines.append("- (none)")
+
+    lines.append("checked_rgb_paths:")
+    if rgb_paths:
+        lines.extend([f"- {path}" for path in rgb_paths])
+    else:
+        lines.append("- (none)")
+
+    return "\n".join(lines) + "\n"
+
+
+def _write_diagnostics_report(diagnostics: dict[str, Any], output_path: Path) -> None:
+    """Persist diagnostics report to a text file."""
+    output_path.write_text(_build_diagnostics_report(diagnostics), encoding="utf-8")
 
 
 def _write_summary_csv(type_data: list[tuple[str, float, float, str]], output_path: Path) -> None:
@@ -474,27 +641,36 @@ def automate_function(
     """Generate Program Block area pie chart and CSV using type RGB_COLOR values."""
     try:
         version_root_object = automate_context.receive_version()
-        type_data = _extract_generic_model_type_data(version_root_object)
-
-        if not type_data:
-            raise ValueError(
-                "No Program Block family elements with valid Area were found."
-            )
+        diagnostics = _new_diagnostics()
+        type_data = _extract_generic_model_type_data(version_root_object, diagnostics)
 
         chart_path = Path("./revit_colors_pie_chart.png")
         summary_path = Path("./program_block_area_summary.csv")
-        _build_pie_chart(
-            type_data=type_data,
-            chart_title=function_inputs.chart_title,
-            output_path=chart_path,
-        )
-        _write_summary_csv(type_data, summary_path)
+        diagnostics_path = Path("./program_block_area_diagnostics.txt")
 
-        automate_context.store_file_result(str(chart_path))
+        if type_data:
+            _build_pie_chart(
+                type_data=type_data,
+                chart_title=function_inputs.chart_title,
+                output_path=chart_path,
+            )
+            automate_context.store_file_result(str(chart_path))
+
+        _write_summary_csv(type_data, summary_path)
+        _write_diagnostics_report(diagnostics, diagnostics_path)
+
         automate_context.store_file_result(str(summary_path))
-        automate_context.mark_run_success(
-            f"Program Block area analysis created successfully with {len(type_data)} types."
-        )
+        automate_context.store_file_result(str(diagnostics_path))
+
+        if type_data:
+            automate_context.mark_run_success(
+                f"Program Block area analysis created successfully with {len(type_data)} types."
+            )
+        else:
+            automate_context.mark_run_failed(
+                "No valid area values found for Program Block elements. "
+                "See program_block_area_diagnostics.txt for details."
+            )
     except Exception as error:  # noqa: BLE001
         automate_context.mark_run_failed(f"Pie chart generation failed: {error}")
 
