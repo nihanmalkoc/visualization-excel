@@ -249,16 +249,27 @@ def _to_float(value: Any) -> float | None:
 
 
 def _get_area(base) -> float | None:
-    """Extract area from common Revit/Speckle parameter paths."""
+    """Extract area from common Revit/Speckle parameter paths.
+
+    Some models expose `AREA` directly as a scalar or as a parameter object with
+    nested metadata, so we normalize those forms before numeric conversion.
+    """
     area = _get_first_value(base, [
-        "parameters.Area.value",
         "parameters.AREA.value",
+        "parameters.AREA",
+        "parameters.Area.value",
+        "parameters.Area",
+        "parameters.NET AREA.value",
         "parameters.Net Area.value",
         "parameters.Gross Area.value",
         "parameters.Host Area Computed.value",
         "area",
         "displayValue.area",
     ])
+
+    if isinstance(area, dict):
+        area = area.get("value", area.get("Value", area.get("displayValue", area)))
+
     area_value = _to_float(area)
     if area_value is None or area_value <= 0:
         return None

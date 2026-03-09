@@ -65,3 +65,33 @@ def test_extract_program_block_area_and_rgb_code():
 
     total_share = data[0][1] + data[1][1]
     assert abs(total_share - 100) < 0.001
+
+
+def test_extract_area_from_uppercase_area_parameter():
+    """Read AREA when parameter is uppercase and not always under .value."""
+    root = MockBase(
+        elements=[
+            MockBase(
+                family="Program Block",
+                parameters={
+                    "Type Name": {"value": "Type C"},
+                    "AREA": {"value": "12.0"},
+                    "RGB-CODE": {"value": "0, 0, 255"},
+                },
+            ),
+            MockBase(
+                family="Program Block",
+                parameters={
+                    "Type Name": {"value": "Type D"},
+                    "AREA": "8.0",
+                    "RGB-CODE": {"value": "255, 255, 0"},
+                },
+            ),
+        ]
+    )
+
+    data = _extract_generic_model_type_data(root)
+    labels = {item[0]: item for item in data}
+
+    assert labels["Type C"][3] == "60.0%"
+    assert labels["Type D"][3] == "40.0%"
