@@ -639,16 +639,13 @@ def automate_function(
     automate_context: AutomationContext,
     function_inputs: FunctionInputs,
 ) -> None:
-    """Generate Program Block area pie chart and CSV using type RGB_COLOR values."""
+    """Generate Program Block area pie chart PNG as the only function output."""
     try:
         version_root_object = automate_context.receive_version()
         diagnostics = _new_diagnostics()
         type_data = _extract_generic_model_type_data(version_root_object, diagnostics)
 
         chart_path = Path("./revit_colors_pie_chart.png")
-        summary_path = Path("./program_block_area_summary.csv")
-        diagnostics_path = Path("./program_block_area_diagnostics.txt")
-
         if type_data:
             _build_pie_chart(
                 type_data=type_data,
@@ -657,20 +654,13 @@ def automate_function(
             )
             automate_context.store_file_result(str(chart_path))
 
-        _write_summary_csv(type_data, summary_path)
-        _write_diagnostics_report(diagnostics, diagnostics_path)
-
-        automate_context.store_file_result(str(summary_path))
-        automate_context.store_file_result(str(diagnostics_path))
-
         if type_data:
             automate_context.mark_run_success(
-                f"Program Block area analysis created successfully with {len(type_data)} types."
+                f"Program Block pie chart created successfully with {len(type_data)} types."
             )
         else:
             automate_context.mark_run_failed(
-                "No valid area values found for Program Block elements. "
-                "See program_block_area_diagnostics.txt for details."
+                "No valid area values found for Program Block elements."
             )
     except Exception as error:  # noqa: BLE001
         automate_context.mark_run_failed(f"Pie chart generation failed: {error}")
