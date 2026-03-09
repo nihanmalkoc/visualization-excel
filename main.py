@@ -219,6 +219,14 @@ def _is_program_block_family(base) -> bool:
         str(_get_first_value(base, [
             "parameters.Family.value",
             "parameters.Family Name.value",
+            "parameters.other.Family.value",
+            "parameters.other.Family",
+            "parameters.Other.Family.value",
+            "parameters.Other.Family",
+            "parameters.Instance Parameters.Other.Family.value",
+            "parameters.Instance Parameters.Other.Family",
+            "parameters.instanceParameters.other.Family.value",
+            "parameters.instanceParameters.other.Family",
             "type.family",
             "type.parameters.Family.value",
             "type.parameters.Family Name.value",
@@ -249,14 +257,18 @@ def _to_float(value: Any) -> float | None:
 
 
 def _get_area(base) -> float | None:
-    """Extract AREA from type parameters.other.* group only."""
+    """Extract AREA from instance parameter groups under Other."""
     area = _get_first_value(base, [
-        "type.parameters.other.AREA.value",
-        "type.parameters.other.AREA",
-        "type.parameters.Other.AREA.value",
-        "type.parameters.Other.AREA",
-        "type.parameters.OTHER.AREA.value",
-        "type.parameters.OTHER.AREA",
+        "parameters.other.AREA.value",
+        "parameters.other.AREA",
+        "parameters.Other.AREA.value",
+        "parameters.Other.AREA",
+        "parameters.OTHER.AREA.value",
+        "parameters.OTHER.AREA",
+        "parameters.Instance Parameters.Other.AREA.value",
+        "parameters.Instance Parameters.Other.AREA",
+        "parameters.instanceParameters.other.AREA.value",
+        "parameters.instanceParameters.other.AREA",
     ])
 
     if isinstance(area, dict):
@@ -367,6 +379,14 @@ def _extract_generic_model_type_data(version_root_object) -> list[tuple[str, flo
         raw_type_name = _get_first_value(base, [
             "parameters.Type Name.value",
             "parameters.Type.value",
+            "parameters.other.Type.value",
+            "parameters.other.Type",
+            "parameters.Other.Type.value",
+            "parameters.Other.Type",
+            "parameters.Instance Parameters.Other.Type.value",
+            "parameters.Instance Parameters.Other.Type",
+            "parameters.instanceParameters.other.Type.value",
+            "parameters.instanceParameters.other.Type",
             "parameters.Family and Type.value",
             "type.parameters.Type Name.value",
             "type.name",
