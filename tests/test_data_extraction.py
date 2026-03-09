@@ -18,12 +18,12 @@ def test_extract_program_block_area_and_rgb_code():
                 family="Program Block",
                 parameters={
                     "Type Name": {"value": "Type A"},
-                    "other": {
-                        "AREA": {"value": 10},
-                    },
                 },
                 type=MockBase(
                     parameters={
+                        "other": {
+                            "AREA": {"value": 10},
+                        },
                         "RGB-CODE": {"value": "255, 0, 0"},
                     }
                 ),
@@ -32,21 +32,25 @@ def test_extract_program_block_area_and_rgb_code():
                 family="Program Block",
                 parameters={
                     "Type Name": {"value": "Type A"},
-                    "other": {
-                        "AREA": {"value": "5.5 m2"},
-                    },
                 },
+                type=MockBase(
+                    parameters={
+                        "other": {
+                            "AREA": {"value": "5.5 m2"},
+                        },
+                    }
+                ),
             ),
             MockBase(
                 family="Program Block",
                 parameters={
                     "Type Name": {"value": "Type B"},
-                    "other": {
-                        "AREA": {"value": 20},
-                    },
                 },
                 type=MockBase(
                     parameters={
+                        "other": {
+                            "AREA": {"value": 20},
+                        },
                         "RGB-CODE": {"value": "#00ff00"},
                     }
                 ),
@@ -55,12 +59,12 @@ def test_extract_program_block_area_and_rgb_code():
                 family="Other Family",
                 parameters={
                     "Type Name": {"value": "Ignored"},
-                    "other": {
-                        "AREA": {"value": 999},
-                    },
                 },
                 type=MockBase(
                     parameters={
+                        "other": {
+                            "AREA": {"value": 999},
+                        },
                         "RGB-CODE": {"value": "0,0,255"},
                     }
                 ),
@@ -83,20 +87,20 @@ def test_extract_program_block_area_and_rgb_code():
     assert abs(total_share - 100) < 0.001
 
 
-def test_extract_area_from_uppercase_area_parameter():
-    """Read AREA from parameters.other group, including scalar payloads."""
+def test_extract_area_from_type_other_area_parameter():
+    """Read AREA from type.parameters.other group, including scalar payloads."""
     root = MockBase(
         elements=[
             MockBase(
                 family="Program Block",
                 parameters={
                     "Type Name": {"value": "Type C"},
-                    "other": {
-                        "AREA": {"value": "12.0"},
-                    },
                 },
                 type=MockBase(
                     parameters={
+                        "other": {
+                            "AREA": {"value": "12.0"},
+                        },
                         "RGB-CODE": {"value": "0, 0, 255"},
                     }
                 ),
@@ -105,12 +109,12 @@ def test_extract_area_from_uppercase_area_parameter():
                 family="Program Block",
                 parameters={
                     "Type Name": {"value": "Type D"},
-                    "other": {
-                        "AREA": "8.0",
-                    },
                 },
                 type=MockBase(
                     parameters={
+                        "other": {
+                            "AREA": "8.0",
+                        },
                         "RGB-CODE": {"value": "255, 255, 0"},
                     }
                 ),

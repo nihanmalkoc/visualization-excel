@@ -249,14 +249,14 @@ def _to_float(value: Any) -> float | None:
 
 
 def _get_area(base) -> float | None:
-    """Extract AREA from instance parameters.other.* group only."""
+    """Extract AREA from type parameters.other.* group only."""
     area = _get_first_value(base, [
-        "parameters.other.AREA.value",
-        "parameters.other.AREA",
-        "parameters.Other.AREA.value",
-        "parameters.Other.AREA",
-        "parameters.OTHER.AREA.value",
-        "parameters.OTHER.AREA",
+        "type.parameters.other.AREA.value",
+        "type.parameters.other.AREA",
+        "type.parameters.Other.AREA.value",
+        "type.parameters.Other.AREA",
+        "type.parameters.OTHER.AREA.value",
+        "type.parameters.OTHER.AREA",
     ])
 
     if isinstance(area, dict):
