@@ -57,11 +57,11 @@ def test_extract_program_block_area_and_rgb_code():
     # Sorted by descending area, so Type B should come first.
     assert data[0][0] == "Type B"
     assert data[0][2] == "#00ff00"
-    assert data[0][3] == "20.00"
+    assert data[0][3] == "56.3%"
 
     assert data[1][0] == "Type A"
     assert data[1][2] == "#ff0000"
-    assert data[1][3] == "15.50"
+    assert data[1][3] == "43.7%"
 
     total_share = data[0][1] + data[1][1]
     assert abs(total_share - 100) < 0.001

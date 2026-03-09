@@ -405,7 +405,7 @@ def _extract_generic_model_type_data(version_root_object) -> list[tuple[str, flo
             color = _normalize_rgb_components(*palette_rgb[:3]) or "#999999"
 
         percentage = (area / total_area) * 100
-        result.append((type_name, percentage, color, f"{area:.2f}"))
+        result.append((type_name, percentage, color, f"{percentage:.1f}%"))
 
     return result
 
@@ -418,13 +418,13 @@ def _build_pie_chart(
     """Create and save a pie chart from Program Block area distribution."""
     selected = type_data
 
-    # Show type and total area together in the legend labels.
+    # Show type and area share together in the legend labels.
     labels = []
     for item in selected:
         label = item[0]
-        area_text = item[3] if len(item) > 3 else None
-        if area_text:
-            label = f"{label} ({area_text} m2)"
+        percent_text = item[3] if len(item) > 3 else None
+        if percent_text:
+            label = f"{label} ({percent_text})"
         labels.append(label)
     
     values = [item[1] for item in selected]
@@ -445,7 +445,7 @@ def _build_pie_chart(
     ax.legend(
         wedges,
         labels,
-        title="Type (Total Area)",
+        title="Type (Area Share)",
         loc="center left",
         bbox_to_anchor=(1.0, 0.5),
         frameon=False,
