@@ -134,70 +134,34 @@ def _format_rgb(rgb: tuple[float, float, float] | None) -> str:
     return f"({rgb[0]:.3f}, {rgb[1]:.3f}, {rgb[2]:.3f})"
 
 
-def _diffuse_int_to_rgb(diffuse_value: Any) -> tuple[float, float, float] | None:
-    """Convert signed/unsigned Speckle diffuse integer to normalized RGB.
+def extract_rgb_from_material(material_value: Any) -> tuple[float, float, float] | None:
+    """Parse properties.Material RGB string to normalized matplotlib RGB.
 
-    Speckle diffuse is ARGB and may arrive as signed 32-bit integer.
-    Conversion logic:
-    1. Convert negative values to unsigned 32-bit integer
-    2. Extract R, G, B channels with bit operations
-    3. Normalize to matplotlib RGB (0.0-1.0)
+    Accepts comma-separated strings like "159,197,232" or "159, 197, 232".
+    Returns None if the value is missing, not a valid RGB string,
+    or any channel is out of the 0-255 range.
     """
-    try:
-        color = int(diffuse_value)
-    except (TypeError, ValueError):
+    if material_value is None:
         return None
 
-    # convert negative signed integer to unsigned representation
-    if color < 0:
-        color = color + (1 << 32)
+    if not isinstance(material_value, str):
+        material_value = str(material_value)
 
-    red = (color >> 16) & 255
-    green = (color >> 8) & 255
-    blue = color & 255
+    parts = material_value.split(",")
+    if len(parts) != 3:
+        return None
+
+    try:
+        red = int(parts[0].strip())
+        green = int(parts[1].strip())
+        blue = int(parts[2].strip())
+    except ValueError:
+        return None
+
+    if not (0 <= red <= 255 and 0 <= green <= 255 and 0 <= blue <= 255):
+        return None
+
     return _normalize_rgb(red, green, blue)
-
-
-def _extract_diffuse_color_debug(
-    obj: Any,
-) -> tuple[
-    tuple[float, float, float] | None,
-    Any,
-    int | None,
-    tuple[int, int, int] | None,
-    str,
-]:
-    """Extract diffuse color and return debug details.
-
-    Returns:
-        color_norm, raw_diffuse, unsigned_argb, rgb_int_channels, source_path
-    """
-    diffuse_paths = [
-        "renderMaterial.diffuse",
-        "displayValue.renderMaterial.diffuse",
-        "displayStyle.renderMaterial.diffuse",
-        "material.diffuse",
-        "diffuse",
-    ]
-    for path in diffuse_paths:
-        diffuse_value = _get_first_value(obj, [path])
-        if diffuse_value is None:
-            continue
-
-        try:
-            signed_color = int(diffuse_value)
-        except (TypeError, ValueError):
-            continue
-
-        # Explicit signed ARGB -> unsigned conversion for debug visibility.
-        unsigned_color = signed_color + (1 << 32) if signed_color < 0 else signed_color
-        red = (unsigned_color >> 16) & 255
-        green = (unsigned_color >> 8) & 255
-        blue = unsigned_color & 255
-        normalized = _normalize_rgb(red, green, blue)
-        return normalized, diffuse_value, unsigned_color, (red, green, blue), path
-
-    return None, None, None, None, "none"
 
 
 def _clean_category_name(raw_name: Any) -> str | None:
@@ -256,19 +220,17 @@ def _extract_program_blocks_data(
 
         totals_by_name[category_name] = totals_by_name.get(category_name, 0.0) + area_value
 
-        # Keep first valid diffuse-derived color for each category.
+        # Keep first valid Material-derived color for each category.
         if category_name not in first_color_by_name:
-            parsed_color, raw_diffuse, unsigned_argb, rgb_int, source_path = _extract_diffuse_color_debug(obj)
+            raw_material = _get_nested_attr(obj, "properties.Material")
+            parsed_color = extract_rgb_from_material(raw_material)
             print(
                 "[COLOR_DEBUG][OBJECT]",
                 f"type={category_name}",
                 f"objectName={object_name}",
                 f"area={area_value}",
-                f"rawDiffuse={raw_diffuse}",
-                f"unsignedARGB={unsigned_argb}",
-                f"rgbInt={rgb_int}",
+                f"rawMaterial={raw_material}",
                 f"normalizedRGB={_format_rgb(parsed_color)}",
-                f"source={source_path}",
             )
             if parsed_color is not None:
                 first_color_by_name[category_name] = parsed_color
@@ -276,13 +238,13 @@ def _extract_program_blocks_data(
                     "[COLOR_DEBUG][GROUP_COLOR_SET]",
                     f"type={category_name}",
                     f"groupColor={_format_rgb(parsed_color)}",
-                    "reason=first_valid_diffuse_color",
+                    "reason=first_valid_material_color",
                 )
             else:
                 print(
                     "[COLOR_DEBUG][GROUP_COLOR_PENDING]",
                     f"type={category_name}",
-                    "reason=no_valid_diffuse_color_on_first_seen_object",
+                    "reason=no_valid_material_color_on_first_seen_object",
                 )
         else:
             print(
@@ -304,7 +266,7 @@ def _extract_program_blocks_data(
             print(
                 "[COLOR_DEBUG][GRAY_FALLBACK]",
                 f"type={name}",
-                "reason=no_valid_diffuse_found_for_group",
+                "reason=no_valid_material_color_found_for_group",
                 f"fallbackColor={_format_rgb(color)}",
             )
         else:

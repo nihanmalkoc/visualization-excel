@@ -1,6 +1,6 @@
 [project]
 name = "speckle-automate-function"
-version = "0.3.6"
+version = "0.3.7"
 requires-python = ">=3.13"
 authors = [{ name = "Speckle Systems", email = "hello@speckle.systems" }]
 maintainers = [{ name = "Speckle Systems", email = "hello@speckle.systems" }]
