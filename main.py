@@ -1,6 +1,7 @@
 """Speckle Automate function to build a PROGRAM BLOCKS area pie chart PNG."""
 
 from pathlib import Path
+import re
 from typing import Any
 
 import matplotlib.pyplot as plt
@@ -9,7 +10,7 @@ from speckle_automate import AutomateBase, AutomationContext, execute_automate_f
 
 PROGRAM_BLOCKS_COLLECTION_NAME = "PROGRAM BLOCKS"
 OUTPUT_FILE_NAME = "program_blocks_pie_chart.png"
-DEFAULT_COLOR = (0.5, 0.5, 0.5)
+DEFAULT_COLOR = (0.6, 0.6, 0.6)
 
 
 class FunctionInputs(AutomateBase):
@@ -84,17 +85,19 @@ def _to_float_area(raw_value: Any) -> float | None:
 
     if isinstance(raw_value, (int, float)):
         return float(raw_value)
+
     if isinstance(raw_value, str):
         cleaned = raw_value.replace(",", ".").strip()
         try:
             return float(cleaned)
         except ValueError:
             return None
+
     return None
 
 
 def _extract_area_value(obj: Any) -> float | None:
-    """Extract area with primary source at properties.Area.
+    """Extract area where primary source is properties.Area.
 
     Fallback order:
     1. properties.Area
@@ -117,11 +120,50 @@ def _extract_area_value(obj: Any) -> float | None:
     return area_value
 
 
+def _normalize_rgb(red: int, green: int, blue: int) -> tuple[float, float, float]:
+    """Convert 0-255 RGB channels to matplotlib normalized RGB."""
+    red_channel = max(0, min(255, red))
+    green_channel = max(0, min(255, green))
+    blue_channel = max(0, min(255, blue))
+    return (red_channel / 255.0, green_channel / 255.0, blue_channel / 255.0)
+
+
+def extract_rgb_from_applicationId(application_id: Any) -> tuple[float, float, float] | None:
+    """Extract RGB tuple from renderMaterial.applicationId string.
+
+    Supported patterns include:
+    - [A=255, R=207, G=182, B=234]
+    - R=207, G=182, B=234
+    """
+    if not isinstance(application_id, str):
+        return None
+
+    text = application_id.strip()
+    if not text:
+        return None
+
+    rgba_match = re.search(r"A\s*=\s*(\d+)\s*,\s*R\s*=\s*(\d+)\s*,\s*G\s*=\s*(\d+)\s*,\s*B\s*=\s*(\d+)", text)
+    if rgba_match:
+        red = int(rgba_match.group(2))
+        green = int(rgba_match.group(3))
+        blue = int(rgba_match.group(4))
+        return _normalize_rgb(red, green, blue)
+
+    rgb_match = re.search(r"R\s*=\s*(\d+)\s*,\s*G\s*=\s*(\d+)\s*,\s*B\s*=\s*(\d+)", text)
+    if rgb_match:
+        red = int(rgb_match.group(1))
+        green = int(rgb_match.group(2))
+        blue = int(rgb_match.group(3))
+        return _normalize_rgb(red, green, blue)
+
+    return None
+
+
 def _diffuse_int_to_rgb(diffuse_value: Any) -> tuple[float, float, float] | None:
     """Convert signed/unsigned Speckle diffuse integer to normalized RGB.
 
-    Speckle diffuse can arrive as signed 32-bit integers (for example negatives).
-    We convert to unsigned, keep RGB bytes, and ignore alpha for visualization.
+    Speckle diffuse may arrive as signed 32-bit integer (for example negative).
+    Convert to unsigned and ignore alpha for visualization.
     """
     try:
         color_int = int(diffuse_value)
@@ -134,7 +176,22 @@ def _diffuse_int_to_rgb(diffuse_value: Any) -> tuple[float, float, float] | None
     red = (rgb_value >> 16) & 0xFF
     green = (rgb_value >> 8) & 0xFF
     blue = rgb_value & 0xFF
-    return (red / 255.0, green / 255.0, blue / 255.0)
+    return _normalize_rgb(red, green, blue)
+
+
+def _extract_color_value(obj: Any) -> tuple[float, float, float]:
+    """Extract color with applicationId as primary source and diffuse fallback."""
+    application_id = _get_first_value(obj, ["renderMaterial.applicationId"])
+    rgb_from_app = extract_rgb_from_applicationId(application_id)
+    if rgb_from_app is not None:
+        return rgb_from_app
+
+    diffuse_value = _get_first_value(obj, ["renderMaterial.diffuse"])
+    rgb_from_diffuse = _diffuse_int_to_rgb(diffuse_value)
+    if rgb_from_diffuse is not None:
+        return rgb_from_diffuse
+
+    return DEFAULT_COLOR
 
 
 def _clean_category_name(raw_name: Any) -> str | None:
@@ -161,17 +218,11 @@ def _clean_category_name(raw_name: Any) -> str | None:
 def _extract_program_blocks_data(
     program_blocks_collection: Any,
 ) -> list[tuple[str, float, tuple[float, float, float]]]:
-    """Aggregate PROGRAM BLOCKS items by name, summing area and selecting color.
-
-    To use a custom RGB source later, update the paths in `diffuse_paths`.
-    """
+    """Aggregate PROGRAM BLOCKS items by name, summing area and picking first color."""
     name_paths = ["name", "Name", "parameters.Name.value", "parameters.name.value"]
-    # Current requested source: renderMaterial.diffuse
-    # Replace these paths with your custom RGB property when needed.
-    diffuse_paths = ["renderMaterial.diffuse"]
 
     totals_by_name: dict[str, float] = {}
-    colors_by_name: dict[str, tuple[float, float, float]] = {}
+    first_color_by_name: dict[str, tuple[float, float, float]] = {}
 
     for obj in _walk_recursive(program_blocks_collection):
         if obj is program_blocks_collection:
@@ -185,13 +236,11 @@ def _extract_program_blocks_data(
         if area_value is None:
             continue
 
-        raw_diffuse = _get_first_value(obj, diffuse_paths)
-        rgb_color = _diffuse_int_to_rgb(raw_diffuse)
-
         totals_by_name[category_name] = totals_by_name.get(category_name, 0.0) + area_value
-        # Keep the first valid diffuse-derived color for each category name.
-        if category_name not in colors_by_name and rgb_color is not None:
-            colors_by_name[category_name] = rgb_color
+
+        # If multiple items have different colors, keep first valid one for the group.
+        if category_name not in first_color_by_name:
+            first_color_by_name[category_name] = _extract_color_value(obj)
 
     if not totals_by_name:
         raise ValueError("No valid PROGRAM BLOCKS objects with name and area were found.")
@@ -199,7 +248,7 @@ def _extract_program_blocks_data(
     sorted_items = sorted(totals_by_name.items(), key=lambda item: item[1], reverse=True)
     aggregated: list[tuple[str, float, tuple[float, float, float]]] = []
     for name, area_total in sorted_items:
-        color = colors_by_name.get(name, DEFAULT_COLOR)
+        color = first_color_by_name.get(name, DEFAULT_COLOR)
         aggregated.append((name, area_total, color))
     return aggregated
 
