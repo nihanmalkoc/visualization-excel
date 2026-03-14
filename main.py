@@ -128,6 +128,13 @@ def _normalize_rgb(red: int, green: int, blue: int) -> tuple[float, float, float
     return (red_channel / 255.0, green_channel / 255.0, blue_channel / 255.0)
 
 
+def _format_rgb_tuple(rgb: tuple[float, float, float] | None) -> str:
+    """Format normalized RGB tuple for readable debug output."""
+    if rgb is None:
+        return "None"
+    return f"({rgb[0]:.3f}, {rgb[1]:.3f}, {rgb[2]:.3f})"
+
+
 def extract_rgb_from_applicationId(application_id: Any) -> tuple[float, float, float] | None:
     """Extract RGB tuple from renderMaterial.applicationId string.
 
@@ -142,14 +149,23 @@ def extract_rgb_from_applicationId(application_id: Any) -> tuple[float, float, f
     if not text:
         return None
 
-    rgba_match = re.search(r"A\s*=\s*(\d+)\s*,\s*R\s*=\s*(\d+)\s*,\s*G\s*=\s*(\d+)\s*,\s*B\s*=\s*(\d+)", text)
+    rgba_match = re.search(
+        r"A\s*=\s*(\d+)\s*,\s*R\s*=\s*(\d+)\s*,\s*G\s*=\s*(\d+)\s*,\s*B\s*=\s*(\d+)",
+        text,
+        flags=re.IGNORECASE,
+    )
     if rgba_match:
         red = int(rgba_match.group(2))
         green = int(rgba_match.group(3))
         blue = int(rgba_match.group(4))
         return _normalize_rgb(red, green, blue)
 
-    rgb_match = re.search(r"R\s*=\s*(\d+)\s*,\s*G\s*=\s*(\d+)\s*,\s*B\s*=\s*(\d+)", text)
+    # Required robust matcher that tolerates arbitrary spaces.
+    rgb_match = re.search(
+        r"R\s*=\s*(\d+)\s*,\s*G\s*=\s*(\d+)\s*,\s*B\s*=\s*(\d+)",
+        text,
+        flags=re.IGNORECASE,
+    )
     if rgb_match:
         red = int(rgb_match.group(1))
         green = int(rgb_match.group(2))
@@ -179,19 +195,73 @@ def _diffuse_int_to_rgb(diffuse_value: Any) -> tuple[float, float, float] | None
     return _normalize_rgb(red, green, blue)
 
 
-def _extract_color_value(obj: Any) -> tuple[float, float, float]:
-    """Extract color with applicationId as primary source and diffuse fallback."""
-    application_id = _get_first_value(obj, ["renderMaterial.applicationId"])
-    rgb_from_app = extract_rgb_from_applicationId(application_id)
-    if rgb_from_app is not None:
-        return rgb_from_app
+def _iter_scalars(obj: Any, max_depth: int = 4, _depth: int = 0):
+    """Yield scalar values recursively from dict/list/object nodes."""
+    if obj is None or _depth > max_depth:
+        return
 
-    diffuse_value = _get_first_value(obj, ["renderMaterial.diffuse"])
-    rgb_from_diffuse = _diffuse_int_to_rgb(diffuse_value)
-    if rgb_from_diffuse is not None:
-        return rgb_from_diffuse
+    if isinstance(obj, (str, int, float, bool)):
+        yield obj
+        return
 
-    return DEFAULT_COLOR
+    if isinstance(obj, dict):
+        for value in obj.values():
+            yield from _iter_scalars(value, max_depth=max_depth, _depth=_depth + 1)
+        return
+
+    if isinstance(obj, (list, tuple, set)):
+        for value in obj:
+            yield from _iter_scalars(value, max_depth=max_depth, _depth=_depth + 1)
+        return
+
+    if hasattr(obj, "__dict__"):
+        for value in vars(obj).values():
+            yield from _iter_scalars(value, max_depth=max_depth, _depth=_depth + 1)
+
+
+def _extract_color_debug(obj: Any) -> tuple[tuple[float, float, float] | None, str, Any, tuple[float, float, float] | None]:
+    """Return color extraction details for debug logging.
+
+    Returns:
+        (selected_color_or_none, source, raw_source_value, parsed_from_application_id)
+    """
+    app_id_paths = [
+        "renderMaterial.applicationId",
+        "renderMaterial.ApplicationId",
+        "displayValue.renderMaterial.applicationId",
+        "displayStyle.renderMaterial.applicationId",
+        "material.applicationId",
+        "applicationId",
+    ]
+
+    for path in app_id_paths:
+        application_id = _get_first_value(obj, [path])
+        parsed_from_app = extract_rgb_from_applicationId(application_id)
+        if parsed_from_app is not None:
+            return parsed_from_app, f"applicationId:{path}", application_id, parsed_from_app
+
+    # Secondary pass: scan renderMaterial subtree for any string containing RGB pattern.
+    material_tree = _get_first_value(obj, ["renderMaterial", "displayValue.renderMaterial", "material"])
+    for scalar in _iter_scalars(material_tree):
+        if isinstance(scalar, str):
+            parsed_from_app = extract_rgb_from_applicationId(scalar)
+            if parsed_from_app is not None:
+                return parsed_from_app, "applicationId:material-scan", scalar, parsed_from_app
+
+    diffuse_paths = [
+        "renderMaterial.diffuse",
+        "displayValue.renderMaterial.diffuse",
+        "displayStyle.renderMaterial.diffuse",
+        "material.diffuse",
+        "diffuse",
+    ]
+    for path in diffuse_paths:
+        diffuse_value = _get_first_value(obj, [path])
+        parsed_from_diffuse = _diffuse_int_to_rgb(diffuse_value)
+        if parsed_from_diffuse is not None:
+            return parsed_from_diffuse, f"diffuse:{path}", diffuse_value, None
+
+    return None, "none", None, None
 
 
 def _clean_category_name(raw_name: Any) -> str | None:
@@ -238,9 +308,19 @@ def _extract_program_blocks_data(
 
         totals_by_name[category_name] = totals_by_name.get(category_name, 0.0) + area_value
 
-        # If multiple items have different colors, keep first valid one for the group.
+        # Keep first valid parsed color for each category (no premature gray lock).
         if category_name not in first_color_by_name:
-            first_color_by_name[category_name] = _extract_color_value(obj)
+            selected_color, source, raw_source, parsed_from_app = _extract_color_debug(obj)
+            print(
+                "[COLOR_DEBUG]",
+                f"type={category_name}",
+                f"applicationId={_get_first_value(obj, ['renderMaterial.applicationId'])}",
+                f"parsedRGB={_format_rgb_tuple(parsed_from_app)}",
+                f"normalizedRGB={_format_rgb_tuple(selected_color)}",
+                f"source={source}",
+            )
+            if selected_color is not None:
+                first_color_by_name[category_name] = selected_color
 
     if not totals_by_name:
         raise ValueError("No valid PROGRAM BLOCKS objects with name and area were found.")
@@ -248,7 +328,17 @@ def _extract_program_blocks_data(
     sorted_items = sorted(totals_by_name.items(), key=lambda item: item[1], reverse=True)
     aggregated: list[tuple[str, float, tuple[float, float, float]]] = []
     for name, area_total in sorted_items:
-        color = first_color_by_name.get(name, DEFAULT_COLOR)
+        color = first_color_by_name.get(name)
+        if color is None:
+            color = DEFAULT_COLOR
+            print(
+                "[COLOR_DEBUG]",
+                f"type={name}",
+                "applicationId=None",
+                "parsedRGB=None",
+                f"normalizedRGB={_format_rgb_tuple(color)}",
+                "source=gray_fallback",
+            )
         aggregated.append((name, area_total, color))
     return aggregated
 
@@ -262,6 +352,9 @@ def _build_pie_chart(
     labels = [item[0] for item in aggregated_data]
     values = [item[1] for item in aggregated_data]
     colors = [item[2] for item in aggregated_data]
+
+    print("[PIE_DEBUG] labels=", labels)
+    print("[PIE_DEBUG] colors=", [_format_rgb_tuple(color) for color in colors])
 
     fig, ax = plt.subplots(figsize=(10, 8))
     wedges, _, _ = ax.pie(
