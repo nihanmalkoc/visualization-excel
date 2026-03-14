@@ -127,6 +127,13 @@ def _normalize_rgb(red: int, green: int, blue: int) -> tuple[float, float, float
     return (red_channel / 255.0, green_channel / 255.0, blue_channel / 255.0)
 
 
+def _format_rgb(rgb: tuple[float, float, float] | None) -> str:
+    """Format normalized RGB tuple for debug output."""
+    if rgb is None:
+        return "None"
+    return f"({rgb[0]:.3f}, {rgb[1]:.3f}, {rgb[2]:.3f})"
+
+
 def _diffuse_int_to_rgb(diffuse_value: Any) -> tuple[float, float, float] | None:
     """Convert signed/unsigned Speckle diffuse integer to normalized RGB.
 
@@ -151,8 +158,20 @@ def _diffuse_int_to_rgb(diffuse_value: Any) -> tuple[float, float, float] | None
     return _normalize_rgb(red, green, blue)
 
 
-def _extract_diffuse_color(obj: Any) -> tuple[float, float, float] | None:
-    """Extract color from diffuse paths only (primary color source)."""
+def _extract_diffuse_color_debug(
+    obj: Any,
+) -> tuple[
+    tuple[float, float, float] | None,
+    Any,
+    int | None,
+    tuple[int, int, int] | None,
+    str,
+]:
+    """Extract diffuse color and return debug details.
+
+    Returns:
+        color_norm, raw_diffuse, unsigned_argb, rgb_int_channels, source_path
+    """
     diffuse_paths = [
         "renderMaterial.diffuse",
         "displayValue.renderMaterial.diffuse",
@@ -162,11 +181,23 @@ def _extract_diffuse_color(obj: Any) -> tuple[float, float, float] | None:
     ]
     for path in diffuse_paths:
         diffuse_value = _get_first_value(obj, [path])
-        parsed_from_diffuse = _diffuse_int_to_rgb(diffuse_value)
-        if parsed_from_diffuse is not None:
-            return parsed_from_diffuse
+        if diffuse_value is None:
+            continue
 
-    return None
+        try:
+            signed_color = int(diffuse_value)
+        except (TypeError, ValueError):
+            continue
+
+        # Explicit signed ARGB -> unsigned conversion for debug visibility.
+        unsigned_color = signed_color + (1 << 32) if signed_color < 0 else signed_color
+        red = (unsigned_color >> 16) & 255
+        green = (unsigned_color >> 8) & 255
+        blue = unsigned_color & 255
+        normalized = _normalize_rgb(red, green, blue)
+        return normalized, diffuse_value, unsigned_color, (red, green, blue), path
+
+    return None, None, None, None, "none"
 
 
 def _clean_category_name(raw_name: Any) -> str | None:
@@ -203,21 +234,63 @@ def _extract_program_blocks_data(
         if obj is program_blocks_collection:
             continue
 
-        category_name = _clean_category_name(_get_first_value(obj, name_paths))
+        object_name = _get_first_value(obj, name_paths)
+        category_name = _clean_category_name(object_name)
         if not category_name:
+            print(
+                "[COLOR_DEBUG][SKIP_NAME]",
+                f"rawName={object_name}",
+                "reason=missing_or_filtered_name",
+            )
             continue
 
         area_value = _extract_area_value(obj)
         if area_value is None:
+            print(
+                "[COLOR_DEBUG][SKIP_AREA]",
+                f"type={category_name}",
+                f"areaRaw={_get_first_value(obj, ['properties.Area', 'properties.area', 'area'])}",
+                "reason=missing_or_invalid_or_zero_area",
+            )
             continue
 
         totals_by_name[category_name] = totals_by_name.get(category_name, 0.0) + area_value
 
         # Keep first valid diffuse-derived color for each category.
         if category_name not in first_color_by_name:
-            parsed_color = _extract_diffuse_color(obj)
+            parsed_color, raw_diffuse, unsigned_argb, rgb_int, source_path = _extract_diffuse_color_debug(obj)
+            print(
+                "[COLOR_DEBUG][OBJECT]",
+                f"type={category_name}",
+                f"objectName={object_name}",
+                f"area={area_value}",
+                f"rawDiffuse={raw_diffuse}",
+                f"unsignedARGB={unsigned_argb}",
+                f"rgbInt={rgb_int}",
+                f"normalizedRGB={_format_rgb(parsed_color)}",
+                f"source={source_path}",
+            )
             if parsed_color is not None:
                 first_color_by_name[category_name] = parsed_color
+                print(
+                    "[COLOR_DEBUG][GROUP_COLOR_SET]",
+                    f"type={category_name}",
+                    f"groupColor={_format_rgb(parsed_color)}",
+                    "reason=first_valid_diffuse_color",
+                )
+            else:
+                print(
+                    "[COLOR_DEBUG][GROUP_COLOR_PENDING]",
+                    f"type={category_name}",
+                    "reason=no_valid_diffuse_color_on_first_seen_object",
+                )
+        else:
+            print(
+                "[COLOR_DEBUG][GROUP_COLOR_KEEP]",
+                f"type={category_name}",
+                f"groupColor={_format_rgb(first_color_by_name[category_name])}",
+                "reason=first_valid_color_already_assigned",
+            )
 
     if not totals_by_name:
         raise ValueError("No valid PROGRAM BLOCKS objects with name and area were found.")
@@ -228,6 +301,19 @@ def _extract_program_blocks_data(
         color = first_color_by_name.get(name)
         if color is None:
             color = DEFAULT_COLOR
+            print(
+                "[COLOR_DEBUG][GRAY_FALLBACK]",
+                f"type={name}",
+                "reason=no_valid_diffuse_found_for_group",
+                f"fallbackColor={_format_rgb(color)}",
+            )
+        else:
+            print(
+                "[COLOR_DEBUG][GROUP_FINAL]",
+                f"type={name}",
+                f"totalArea={area_total}",
+                f"groupColor={_format_rgb(color)}",
+            )
         aggregated.append((name, area_total, color))
     return aggregated
 
@@ -241,6 +327,10 @@ def _build_pie_chart(
     labels = [item[0] for item in aggregated_data]
     values = [item[1] for item in aggregated_data]
     colors = [item[2] for item in aggregated_data]
+
+    print("[PIE_DEBUG] labels=", labels)
+    print("[PIE_DEBUG] values=", values)
+    print("[PIE_DEBUG] colors=", [_format_rgb(color) for color in colors])
 
     fig, ax = plt.subplots(figsize=(10, 8))
     wedges, _, _ = ax.pie(
