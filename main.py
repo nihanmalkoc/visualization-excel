@@ -1,6 +1,5 @@
 """Speckle Automate function to build a PROGRAM BLOCKS area pie chart PNG."""
 
-from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -80,6 +79,9 @@ def _find_collection_by_name(root: Any, collection_name: str) -> Any | None:
 
 def _to_float_area(raw_value: Any) -> float | None:
     """Parse area value to float; return None for invalid values."""
+    if isinstance(raw_value, dict):
+        raw_value = raw_value.get("value", raw_value.get("Value", raw_value.get("displayValue")))
+
     if isinstance(raw_value, (int, float)):
         return float(raw_value)
     if isinstance(raw_value, str):
@@ -89,6 +91,30 @@ def _to_float_area(raw_value: Any) -> float | None:
         except ValueError:
             return None
     return None
+
+
+def _extract_area_value(obj: Any) -> float | None:
+    """Extract area with primary source at properties.Area.
+
+    Fallback order:
+    1. properties.Area
+    2. properties.area
+    3. area
+    """
+    area_paths = [
+        "properties.Area",
+        "properties.area",
+        "area",
+        "Area",
+        "parameters.Area.value",
+        "parameters.area.value",
+        "builtInParameters.HOST_AREA_COMPUTED.value",
+    ]
+    raw_area = _get_first_value(obj, area_paths)
+    area_value = _to_float_area(raw_area)
+    if area_value is None or area_value <= 0:
+        return None
+    return area_value
 
 
 def _diffuse_int_to_rgb(diffuse_value: Any) -> tuple[float, float, float] | None:
@@ -140,20 +166,12 @@ def _extract_program_blocks_data(
     To use a custom RGB source later, update the paths in `diffuse_paths`.
     """
     name_paths = ["name", "Name", "parameters.Name.value", "parameters.name.value"]
-    area_paths = [
-        "area",
-        "Area",
-        "parameters.Area.value",
-        "parameters.area.value",
-        "builtInParameters.HOST_AREA_COMPUTED.value",
-    ]
-
     # Current requested source: renderMaterial.diffuse
     # Replace these paths with your custom RGB property when needed.
     diffuse_paths = ["renderMaterial.diffuse"]
 
     totals_by_name: dict[str, float] = {}
-    colors_by_name: dict[str, Counter[tuple[float, float, float]]] = {}
+    colors_by_name: dict[str, tuple[float, float, float]] = {}
 
     for obj in _walk_recursive(program_blocks_collection):
         if obj is program_blocks_collection:
@@ -163,16 +181,17 @@ def _extract_program_blocks_data(
         if not category_name:
             continue
 
-        area_value = _to_float_area(_get_first_value(obj, area_paths))
-        if area_value is None or area_value <= 0:
+        area_value = _extract_area_value(obj)
+        if area_value is None:
             continue
 
         raw_diffuse = _get_first_value(obj, diffuse_paths)
-        rgb_color = _diffuse_int_to_rgb(raw_diffuse) or DEFAULT_COLOR
+        rgb_color = _diffuse_int_to_rgb(raw_diffuse)
 
         totals_by_name[category_name] = totals_by_name.get(category_name, 0.0) + area_value
-        colors_by_name.setdefault(category_name, Counter())
-        colors_by_name[category_name][rgb_color] += 1
+        # Keep the first valid diffuse-derived color for each category name.
+        if category_name not in colors_by_name and rgb_color is not None:
+            colors_by_name[category_name] = rgb_color
 
     if not totals_by_name:
         raise ValueError("No valid PROGRAM BLOCKS objects with name and area were found.")
@@ -180,7 +199,7 @@ def _extract_program_blocks_data(
     sorted_items = sorted(totals_by_name.items(), key=lambda item: item[1], reverse=True)
     aggregated: list[tuple[str, float, tuple[float, float, float]]] = []
     for name, area_total in sorted_items:
-        color = colors_by_name.get(name, Counter({DEFAULT_COLOR: 1})).most_common(1)[0][0]
+        color = colors_by_name.get(name, DEFAULT_COLOR)
         aggregated.append((name, area_total, color))
     return aggregated
 
